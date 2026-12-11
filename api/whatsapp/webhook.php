@@ -7,9 +7,10 @@ require_once __DIR__ . '/../../includes/config.php';
 // Meta faz um GET para confirmar que a URL pertence a você
 // Responde antes de carregar qualquer dependência pesada (DB, agente)
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $mode      = $_GET['hub.mode']         ?? '';
-    $token     = $_GET['hub.verify_token'] ?? '';
-    $challenge = $_GET['hub.challenge']    ?? '';
+    // PHP converte pontos em underscores nos parâmetros GET
+    $mode      = $_GET['hub_mode']         ?? '';
+    $token     = $_GET['hub_verify_token'] ?? '';
+    $challenge = $_GET['hub_challenge']    ?? '';
 
     if ($mode === 'subscribe' && $token === WA_VERIFY_TOKEN) {
         http_response_code(200);
