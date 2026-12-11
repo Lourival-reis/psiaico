@@ -24,7 +24,7 @@ jobs:
           password: ${{ secrets.FTP_PASS }}
           port:     21
           protocol: ftp
-          server-dir: /psiaico/   # ← pasta destino no servidor FTP
+          server-dir: public_html/psiaico/   # ← pasta destino no servidor FTP
           local-dir: ./
           state-name: .psiaico-ftp-state.json
           exclude: |
