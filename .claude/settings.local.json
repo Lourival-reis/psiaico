@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(php *)",
+      "Bash(/c/xampp/php/php.exe *)",
+      "Bash(grep -v \"^api$\\\\|^assets$\\\\|^components$\\\\|^includes$\\\\|^pages$\\\\|^sql$\\\\|^tests$\")",
+      "Bash(C:/xampp/php/php.exe -l C:/xampp/htdocs/PsiAiCo/includes/nomes.php)",
+      "Bash(C:/xampp/php/php.exe C:/xampp/htdocs/PsiAiCo/tests/test_nomes.php)",
+      "Bash(xargs -I{} C:/xampp/php/php.exe -l {})",
+      "Bash(C:/xampp/php/php.exe *)",
+      "Bash(\"C:/xampp/mysql/bin/mysql\" -u root psiaico -e \"ALTER TABLE psicologas ADD COLUMN IF NOT EXISTS especialidades JSON NULL AFTER genero;\")",
+      "Bash(C:/xampp/mysql/bin/mysql *)",
+      "Bash(sed -i 's|href=\"/psiaico/pages/|href=\"<?= APP_BASE ?>/pages/|g' C:/xampp/htdocs/PsiAiCo/components/menu.php)",
+      "Bash(sed -i 's|href=\"/psiaico/api/auth/logout.php\"|href=\"<?= APP_BASE ?>/api/auth/logout.php\"|g' C:/xampp/htdocs/PsiAiCo/components/menu.php)",
+      "Bash(sed -i 's|location.href='\\\\''/psiaico/pages/login.php'\\\\''|location.href=window.APP_BASE+'\\\\''/pages/login.php'\\\\''|g' C:/xampp/htdocs/PsiAiCo/components/menu.php)",
+      "Read(//c/xampp/**)",
+      "Bash(./mysql/bin/mysql.exe -u root psiaico -e \"ALTER TABLE psicologas ADD COLUMN IF NOT EXISTS publicos JSON NULL COMMENT 'adulto, adolescente, infantil, casal, familia' AFTER especialidades;\")",
+      "Bash(./mysql/bin/mysql.exe -u root --password=\"\" psiaico -e \"ALTER TABLE psicologas ADD COLUMN IF NOT EXISTS publicos JSON NULL COMMENT 'adulto, adolescente, infantil, casal, familia' AFTER especialidades;\")",
+      "WebFetch(domain:contarinformatica.com.br)"
+    ]
+  }
+}

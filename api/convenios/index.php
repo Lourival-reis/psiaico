@@ -1,0 +1,74 @@
+<?php
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
+
+require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/response.php';
+require_once __DIR__ . '/../../includes/auditoria.php';
+
+$payload    = auth_required();
+$method     = $_SERVER['REQUEST_METHOD'];
+$pdo        = db();
+$clinica_id = clinica_id($payload);
+
+if ($method === 'GET') {
+    $sql    = 'SELECT * FROM convenios WHERE clinica_id = ?';
+    $params = [$clinica_id];
+    if (isset($_GET['ativo'])) {
+        $sql   .= ' AND ativo = ?';
+        $params[] = (int)$_GET['ativo'];
+    }
+    $sql .= ' ORDER BY nome';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    // Decode JSON fields
+    foreach ($rows as &$r) {
+        $r['apelidos'] = $r['apelidos'] ? json_decode($r['apelidos'], true) : [];
+    }
+    json_ok($rows);
+}
+
+if ($method === 'POST') {
+    auth_role('admin');
+    $b     = body();
+    $erros = [];
+    if (empty($b['nome']))          $erros['nome']          = 'Obrigatório';
+    if (empty($b['forma_cobranca'])) $erros['forma_cobranca'] = 'Obrigatório';
+    if ($erros) json_error('Dados inválidos.', 422, $erros);
+
+    $apelidos = isset($b['apelidos']) && is_array($b['apelidos'])
+        ? json_encode($b['apelidos'], JSON_UNESCAPED_UNICODE)
+        : null;
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO convenios
+            (clinica_id, nome, apelidos, codigo_link, categoria, forma_cobranca, exige_autorizacao,
+             limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
+             instrucoes_agente, encaminhamento)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    );
+    $stmt->execute([
+        $clinica_id,
+        trim($b['nome']),
+        $apelidos,
+        $b['codigo_link']            ?? null,
+        $b['categoria']              ?? 'outro',
+        $b['forma_cobranca'],
+        isset($b['exige_autorizacao']) ? (int)(bool)$b['exige_autorizacao'] : 0,
+        $b['limite_sessoes_periodo'] ?? null,
+        $b['periodo_limite']         ?? null,
+        $b['prazo_pagamento_dias']   ?? null,
+        $b['instrucoes_agente']      ?? null,
+        $b['encaminhamento']         ?? 'agente',
+    ]);
+    $id   = $pdo->lastInsertId();
+    $novo = $pdo->query("SELECT * FROM convenios WHERE id = $id")->fetch();
+    $novo['apelidos'] = $novo['apelidos'] ? json_decode($novo['apelidos'], true) : [];
+    auditar((string)$payload['sub'], 'criar', 'convenios', $id, null, $novo, $clinica_id);
+    json_ok($novo, 201);
+}
+
+json_error('Método não permitido.', 405);

@@ -1,0 +1,737 @@
+<?php
+// includes/agent_wa.php — Agente WhatsApp com Claude (tool use)
+
+require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/whatsapp.php';
+require_once __DIR__ . '/disponibilidade.php';
+require_once __DIR__ . '/valores.php';
+
+// ── Ponto de entrada ──────────────────────────────────────────────────────────
+
+/**
+ * Processa uma mensagem recebida e retorna a resposta do agente.
+ */
+function agent_processar(string $telefone, string $texto, int $clinica_id): string {
+    $pdo      = db();
+    $conversa = _wa_carregar_conversa($telefone, $clinica_id, $pdo);
+
+    $historico   = $conversa['historico'] ?? [];
+    $historico[] = ['role' => 'user', 'content' => $texto];
+
+    $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id);
+
+    ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
+        _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo);
+
+    // Mantém apenas texto no histórico (não tool_use/result) — mais limpo
+    $historico[] = ['role' => 'assistant', 'content' => $resposta];
+    $historico   = array_slice($historico, -20); // últimas 10 trocas
+
+    _wa_salvar_conversa($telefone, $clinica_id, $historico, $novo_ctx, $pac_id, $pdo);
+
+    return $resposta;
+}
+
+// ── Loop de raciocínio com ferramentas ────────────────────────────────────────
+
+function _wa_claude_loop(
+    array  $messages,
+    string $system,
+    array  $contexto,
+    int    $clinica_id,
+    PDO    $pdo
+): array {
+    $ferramentas    = _wa_ferramentas();
+    $contexto_atual = $contexto;
+    $paciente_id    = $contexto['paciente_id'] ?? null;
+
+    for ($rodada = 0; $rodada < 6; $rodada++) {
+        $resp = _wa_chamar_claude($messages, $system, $ferramentas);
+
+        if (!$resp) {
+            return [
+                'texto'       => 'Desculpe, estou com dificuldades técnicas no momento. Por favor, tente novamente em alguns instantes. 🙏',
+                'contexto'    => $contexto_atual,
+                'paciente_id' => $paciente_id,
+            ];
+        }
+
+        $stop = $resp['stop_reason'] ?? 'end_turn';
+
+        // Resposta final em texto
+        if ($stop === 'end_turn') {
+            $texto = '';
+            foreach (($resp['content'] ?? []) as $bloco) {
+                if (($bloco['type'] ?? '') === 'text') $texto .= $bloco['text'];
+            }
+            return [
+                'texto'       => trim($texto) ?: 'Como posso ajudar?',
+                'contexto'    => $contexto_atual,
+                'paciente_id' => $paciente_id,
+            ];
+        }
+
+        // Uso de ferramentas
+        if ($stop === 'tool_use') {
+            $messages[] = ['role' => 'assistant', 'content' => $resp['content']];
+            $resultados = [];
+
+            foreach ($resp['content'] as $bloco) {
+                if (($bloco['type'] ?? '') !== 'tool_use') continue;
+
+                $resultado = _wa_executar_ferramenta(
+                    $bloco['name'],
+                    $bloco['input'] ?? [],
+                    $clinica_id,
+                    $pdo,
+                    $contexto_atual
+                );
+
+                // Propaga atualizações de contexto vindas da ferramenta
+                if (isset($resultado['_contexto'])) {
+                    $contexto_atual = array_merge($contexto_atual, $resultado['_contexto']);
+                    if (isset($contexto_atual['paciente_id'])) {
+                        $paciente_id = (int)$contexto_atual['paciente_id'];
+                    }
+                    unset($resultado['_contexto']);
+                }
+
+                $resultados[] = [
+                    'type'        => 'tool_result',
+                    'tool_use_id' => $bloco['id'],
+                    'content'     => json_encode($resultado, JSON_UNESCAPED_UNICODE),
+                ];
+            }
+
+            $messages[] = ['role' => 'user', 'content' => $resultados];
+            continue;
+        }
+
+        break;
+    }
+
+    return [
+        'texto'       => 'Desculpe, não consegui processar sua solicitação. Tente novamente.',
+        'contexto'    => $contexto_atual,
+        'paciente_id' => $paciente_id,
+    ];
+}
+
+// ── Chamada à API do Claude ───────────────────────────────────────────────────
+
+function _wa_chamar_claude(array $messages, string $system, array $ferramentas): ?array {
+    $payload = [
+        'model'      => CLAUDE_MODEL_WA,
+        'max_tokens' => 1024,
+        'system'     => [[
+            'type'          => 'text',
+            'text'          => $system,
+            'cache_control' => ['type' => 'ephemeral'], // prompt caching — reduz custo
+        ]],
+        'tools'    => $ferramentas,
+        'messages' => $messages,
+    ];
+
+    $ch = curl_init('https://api.anthropic.com/v1/messages');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST           => true,
+        CURLOPT_TIMEOUT        => 30,
+        CURLOPT_HTTPHEADER     => [
+            'x-api-key: '          . CLAUDE_API_KEY,
+            'anthropic-version: 2023-06-01',
+            'anthropic-beta: prompt-caching-2024-07-31',
+            'content-type: application/json',
+        ],
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+    ]);
+
+    $body = curl_exec($ch);
+    $err  = curl_error($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($err) {
+        error_log('[WA Claude] Erro curl: ' . $err);
+        return null;
+    }
+
+    $data = json_decode($body, true);
+
+    if (!$data || !isset($data['content'])) {
+        error_log('[WA Claude] Resposta inválida (HTTP ' . $code . '): ' . $body);
+        return null;
+    }
+
+    return $data;
+}
+
+// ── System Prompt ─────────────────────────────────────────────────────────────
+
+function _wa_system_prompt(array $contexto, int $clinica_id): string {
+    $pdo  = db();
+    $stmt = $pdo->prepare('SELECT nome FROM clinicas WHERE id = ?');
+    $stmt->execute([$clinica_id]);
+    $clinica      = $stmt->fetch();
+    $nome_clinica = $clinica['nome'] ?? 'Clínica';
+
+    // Nome do agente configurado por clínica
+    $cfg        = wa_config($clinica_id);
+    $nome_agente = $cfg['wa_nome_agente'] ?: 'Sofia';
+
+    $ctx_str = '';
+    if (!empty($contexto['paciente_id'])) {
+        $stmt = $pdo->prepare('SELECT nome_registro, nome_social FROM pacientes WHERE id = ?');
+        $stmt->execute([$contexto['paciente_id']]);
+        $pac = $stmt->fetch();
+        if ($pac) {
+            $nome    = $pac['nome_social'] ?: $pac['nome_registro'];
+            $ctx_str = "\n\nPaciente identificado nesta conversa: $nome (ID {$contexto['paciente_id']}).";
+        }
+    }
+
+    return <<<PROMPT
+Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
+
+Você atende pelo WhatsApp e pode ajudar com:
+- Agendamento, confirmação, reagendamento e cancelamento de sessões
+- Informações sobre os profissionais e tipos de atendimento
+- Dúvidas gerais sobre a clínica
+
+DIRETRIZES DE ATENDIMENTO:
+- Responda sempre em português brasileiro, de forma acolhedora e profissional
+- Lembre-se que muitos pacientes podem estar passando por momentos difíceis — seja empática
+- Mensagens curtas e objetivas funcionam melhor no WhatsApp
+- Nunca forneça diagnósticos, conselhos clínicos ou informações de outros pacientes
+- Para emergências em saúde mental, sempre mencione o CVV: 188 (24h, gratuito) e SAMU: 192
+- Se não souber algo ou o pedido estiver fora do seu escopo, ofereça acionar a equipe humana
+
+FORMATAÇÃO:
+- Não use markdown (**, *, #) — não funciona no WhatsApp
+- Emojis com moderação são bem-vindos
+- Use traço (-) ou números para listar opções
+- Prefira mensagens curtas com quebras de linha
+
+FLUXO DE ATENDIMENTO:
+1. Se o paciente não estiver identificado, use a ferramenta buscar_paciente_por_telefone com o número do remetente. Se não encontrar, pergunte o nome completo antes de prosseguir.
+2. Para agendar: identifique o paciente → tipo de atendimento → profissional → modalidade → horário → confirme os detalhes → chame criar_agendamento.
+3. Para cancelar: liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
+4. Use sempre as ferramentas para buscar dados reais — nunca invente informações.{$ctx_str}
+PROMPT;
+}
+
+// ── Definição das ferramentas ─────────────────────────────────────────────────
+
+function _wa_ferramentas(): array {
+    return [
+        [
+            'name'        => 'buscar_profissionais',
+            'description' => 'Retorna a lista de profissionais ativos da clínica com especialidades e modalidades de atendimento.',
+            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
+        ],
+        [
+            'name'        => 'buscar_tipos_atendimento',
+            'description' => 'Retorna os tipos de atendimento disponíveis com duração e valor.',
+            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
+        ],
+        [
+            'name'        => 'buscar_horarios_disponiveis',
+            'description' => 'Busca horários livres para uma profissional nos próximos 14 dias.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'psicologa_id' => ['type' => 'integer', 'description' => 'ID da profissional'],
+                    'tipo_id'      => ['type' => 'integer', 'description' => 'ID do tipo de atendimento'],
+                    'modalidade'   => ['type' => 'string',  'enum' => ['presencial', 'online'], 'description' => 'Modalidade desejada'],
+                ],
+                'required' => ['psicologa_id', 'tipo_id', 'modalidade'],
+            ],
+        ],
+        [
+            'name'        => 'buscar_paciente_por_telefone',
+            'description' => 'Verifica se o número de WhatsApp já está cadastrado como paciente na clínica.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'telefone' => ['type' => 'string', 'description' => 'Número com código do país, ex: 5511999999999'],
+                ],
+                'required' => ['telefone'],
+            ],
+        ],
+        [
+            'name'        => 'registrar_paciente',
+            'description' => 'Cadastra um novo paciente com nome e telefone. Use apenas após confirmar o nome completo com o usuário.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'nome'     => ['type' => 'string', 'description' => 'Nome completo do paciente'],
+                    'telefone' => ['type' => 'string', 'description' => 'WhatsApp com código do país'],
+                    'email'    => ['type' => 'string', 'description' => 'E-mail (opcional)'],
+                ],
+                'required' => ['nome', 'telefone'],
+            ],
+        ],
+        [
+            'name'        => 'criar_agendamento',
+            'description' => 'Cria um agendamento de sessão. Confirme todos os detalhes com o paciente antes de chamar esta ferramenta.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'paciente_id'  => ['type' => 'integer', 'description' => 'ID do paciente'],
+                    'psicologa_id' => ['type' => 'integer', 'description' => 'ID da profissional'],
+                    'tipo_id'      => ['type' => 'integer', 'description' => 'ID do tipo de atendimento'],
+                    'modalidade'   => ['type' => 'string',  'enum' => ['presencial', 'online']],
+                    'inicio'       => ['type' => 'string',  'description' => 'Data e hora no formato YYYY-MM-DD HH:MM:SS'],
+                ],
+                'required' => ['paciente_id', 'psicologa_id', 'tipo_id', 'modalidade', 'inicio'],
+            ],
+        ],
+        [
+            'name'        => 'buscar_sessoes_paciente',
+            'description' => 'Lista as próximas sessões agendadas do paciente.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'paciente_id' => ['type' => 'integer', 'description' => 'ID do paciente'],
+                ],
+                'required' => ['paciente_id'],
+            ],
+        ],
+        [
+            'name'        => 'cancelar_sessao',
+            'description' => 'Cancela uma sessão. Confirme com o paciente qual sessão cancelar antes de chamar.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'sessao_id' => ['type' => 'integer', 'description' => 'ID da sessão a cancelar'],
+                    'motivo'    => ['type' => 'string',  'description' => 'Motivo do cancelamento'],
+                ],
+                'required' => ['sessao_id'],
+            ],
+        ],
+    ];
+}
+
+// ── Executor de ferramentas ───────────────────────────────────────────────────
+
+function _wa_executar_ferramenta(
+    string $nome,
+    array  $input,
+    int    $clinica_id,
+    PDO    $pdo,
+    array  $contexto
+): array {
+    switch ($nome) {
+        case 'buscar_profissionais':
+            return _ft_buscar_profissionais($clinica_id, $pdo);
+
+        case 'buscar_tipos_atendimento':
+            return _ft_buscar_tipos($clinica_id, $pdo);
+
+        case 'buscar_horarios_disponiveis':
+            return _ft_buscar_horarios(
+                (int)($input['psicologa_id'] ?? 0),
+                (int)($input['tipo_id']      ?? 0),
+                $input['modalidade']           ?? 'presencial'
+            );
+
+        case 'buscar_paciente_por_telefone':
+            return _ft_buscar_paciente($input['telefone'] ?? '', $clinica_id, $pdo);
+
+        case 'registrar_paciente':
+            return _ft_registrar_paciente(
+                $input['nome']     ?? '',
+                $input['telefone'] ?? '',
+                $input['email']    ?? null,
+                $clinica_id,
+                $pdo
+            );
+
+        case 'criar_agendamento':
+            return _ft_criar_agendamento(
+                (int)($input['paciente_id']  ?? 0),
+                (int)($input['psicologa_id'] ?? 0),
+                (int)($input['tipo_id']      ?? 0),
+                $input['modalidade']           ?? 'presencial',
+                $input['inicio']               ?? '',
+                $clinica_id,
+                $pdo
+            );
+
+        case 'buscar_sessoes_paciente':
+            return _ft_buscar_sessoes((int)($input['paciente_id'] ?? 0), $clinica_id, $pdo);
+
+        case 'cancelar_sessao':
+            return _ft_cancelar_sessao(
+                (int)($input['sessao_id'] ?? 0),
+                $input['motivo'] ?? 'Cancelado pelo paciente via WhatsApp',
+                $clinica_id,
+                $pdo
+            );
+
+        default:
+            return ['erro' => "Ferramenta desconhecida: $nome"];
+    }
+}
+
+// ── Implementações das ferramentas ────────────────────────────────────────────
+
+function _ft_buscar_profissionais(int $clinica_id, PDO $pdo): array {
+    $stmt = $pdo->prepare(
+        'SELECT id, nome_exibicao, crp, especialidades,
+                atende_presencial, atende_online, publicos, generos_atendidos
+         FROM psicologas
+         WHERE clinica_id = ? AND ativo = 1
+         ORDER BY nome_exibicao'
+    );
+    $stmt->execute([$clinica_id]);
+
+    $lista = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $lista[] = [
+            'id'                => (int)$r['id'],
+            'nome'              => $r['nome_exibicao'],
+            'crp'               => $r['crp'],
+            'especialidades'    => ($r['especialidades']    ?? null) ? json_decode($r['especialidades'],    true) : [],
+            'presencial'        => (bool)$r['atende_presencial'],
+            'online'            => (bool)$r['atende_online'],
+            'publicos'          => ($r['publicos']           ?? null) ? json_decode($r['publicos'],           true) : [],
+            'generos_atendidos' => ($r['generos_atendidos']  ?? null) ? json_decode($r['generos_atendidos'],  true) : [],
+        ];
+    }
+    return ['profissionais' => $lista];
+}
+
+function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
+    $stmt = $pdo->prepare(
+        'SELECT id, nome, duracao_min, valor_padrao
+         FROM tipos_atendimento
+         WHERE clinica_id = ? AND ativo = 1
+         ORDER BY nome'
+    );
+    $stmt->execute([$clinica_id]);
+
+    $lista = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $lista[] = [
+            'id'          => (int)$r['id'],
+            'nome'        => $r['nome'],
+            'duracao_min' => (int)$r['duracao_min'],
+            'valor'       => $r['valor_padrao'] > 0
+                ? 'R$ ' . number_format((float)$r['valor_padrao'], 2, ',', '.')
+                : 'A combinar',
+        ];
+    }
+    return ['tipos' => $lista];
+}
+
+function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade): array {
+    if (!$psicologa_id || !$tipo_id) {
+        return ['erro' => 'psicologa_id e tipo_id são obrigatórios'];
+    }
+
+    $inicio = date('Y-m-d');
+    $fim    = date('Y-m-d', strtotime('+14 days'));
+    $slots  = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], 8);
+
+    if (empty($slots)) {
+        return [
+            'horarios'  => [],
+            'mensagem'  => 'Nenhum horário disponível nos próximos 14 dias para esta combinação.',
+        ];
+    }
+
+    $dias  = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    $meses = ['', 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+    $formatados = [];
+    foreach ($slots as $slot) {
+        $dt = new DateTime($slot['inicio']);
+        $formatados[] = [
+            'inicio'   => $slot['inicio'],
+            'exibicao' => $dias[(int)$dt->format('w')] . ', '
+                        . $dt->format('d') . '/' . $meses[(int)$dt->format('m')]
+                        . ' às ' . $dt->format('H:i'),
+            'sala_id'  => $slot['sala_id'],
+        ];
+    }
+
+    return ['horarios' => $formatados];
+}
+
+function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array {
+    $tel = preg_replace('/\D/', '', $telefone);
+
+    // Tenta variações: com código de país, sem, sem DDD
+    $variacoes = array_unique(array_filter([
+        $tel,
+        strlen($tel) > 11 ? substr($tel, -11) : null,
+        strlen($tel) > 10 ? substr($tel, -10) : null,
+    ]));
+
+    $ph   = implode(',', array_fill(0, count($variacoes), '?'));
+    $stmt = $pdo->prepare(
+        "SELECT id, nome_registro, nome_social
+         FROM pacientes
+         WHERE clinica_id = ? AND ativo = 1
+           AND REGEXP_REPLACE(telefone_whatsapp, '[^0-9]', '') IN ($ph)
+         LIMIT 1"
+    );
+    $stmt->execute(array_merge([$clinica_id], array_values($variacoes)));
+    $pac = $stmt->fetch();
+
+    if (!$pac) {
+        return ['encontrado' => false, 'mensagem' => 'Paciente não cadastrado.'];
+    }
+
+    $nome = $pac['nome_social'] ?: $pac['nome_registro'];
+    return [
+        'encontrado'  => true,
+        'paciente_id' => (int)$pac['id'],
+        'nome'        => $nome,
+        '_contexto'   => ['paciente_id' => (int)$pac['id']],
+    ];
+}
+
+function _ft_registrar_paciente(
+    string  $nome,
+    string  $telefone,
+    ?string $email,
+    int     $clinica_id,
+    PDO     $pdo
+): array {
+    if (!trim($nome) || !$telefone) {
+        return ['erro' => 'Nome e telefone são obrigatórios'];
+    }
+
+    // Evita duplicatas
+    $existente = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+    if ($existente['encontrado']) {
+        return array_merge($existente, ['ja_existia' => true]);
+    }
+
+    try {
+        $pdo->prepare(
+            'INSERT INTO pacientes
+                (clinica_id, nome_registro, telefone_whatsapp, email, consentimento_lgpd_em)
+             VALUES (?, ?, ?, ?, NOW())'
+        )->execute([
+            $clinica_id,
+            trim($nome),
+            preg_replace('/\D/', '', $telefone),
+            $email ?: null,
+        ]);
+        $id = (int)$pdo->lastInsertId();
+
+        return [
+            'sucesso'     => true,
+            'paciente_id' => $id,
+            'nome'        => trim($nome),
+            '_contexto'   => ['paciente_id' => $id],
+        ];
+    } catch (Throwable $e) {
+        error_log('[WA] Erro ao registrar paciente: ' . $e->getMessage());
+        return ['erro' => 'Não foi possível cadastrar. Tente novamente.'];
+    }
+}
+
+function _ft_criar_agendamento(
+    int    $paciente_id,
+    int    $psicologa_id,
+    int    $tipo_id,
+    string $modalidade,
+    string $inicio,
+    int    $clinica_id,
+    PDO    $pdo
+): array {
+    if (!$paciente_id || !$psicologa_id || !$tipo_id || !$inicio) {
+        return ['erro' => 'Dados incompletos para o agendamento'];
+    }
+
+    $stmtT = $pdo->prepare('SELECT * FROM tipos_atendimento WHERE id = ? AND ativo = 1');
+    $stmtT->execute([$tipo_id]);
+    $tipo = $stmtT->fetch();
+    if (!$tipo) return ['erro' => 'Tipo de atendimento não encontrado'];
+
+    $inicio_dt = new DateTime($inicio);
+    $fim_dt    = clone $inicio_dt;
+    $fim_dt->modify('+' . (int)$tipo['duracao_min'] . ' minutes');
+
+    if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, (int)$tipo['intervalo_apos_min'])) {
+        return ['erro' => 'Horário não está mais disponível. Por favor, escolha outro.'];
+    }
+
+    try {
+        $vs = resolver_valor($tipo_id, $psicologa_id, null);
+    } catch (Throwable $e) {
+        $vs = (object)['valor_paciente' => $tipo['valor_padrao'], 'valor_convenio' => 0];
+    }
+
+    $status = $tipo['exige_confirmacao_humana'] ? 'pendente_aprovacao' : 'agendada';
+
+    try {
+        $pdo->prepare(
+            'INSERT INTO sessoes
+                (paciente_id, psicologa_id, tipo_id, modalidade, inicio, fim,
+                 status, valor_paciente, valor_convenio, origem, criado_por)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([
+            $paciente_id,
+            $psicologa_id,
+            $tipo_id,
+            $modalidade,
+            $inicio_dt->format('Y-m-d H:i:s'),
+            $fim_dt->format('Y-m-d H:i:s'),
+            $status,
+            $vs->valor_paciente ?? 0,
+            $vs->valor_convenio ?? 0,
+            'whatsapp',
+            'agente_whatsapp',
+        ]);
+        $sessao_id = (int)$pdo->lastInsertId();
+
+        $dias  = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+        $meses = ['','janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+
+        return [
+            'sucesso'              => true,
+            'sessao_id'            => $sessao_id,
+            'status'               => $status,
+            'exibicao'             => $dias[(int)$inicio_dt->format('w')] . ', '
+                                    . $inicio_dt->format('d') . ' de '
+                                    . $meses[(int)$inicio_dt->format('m')]
+                                    . ' às ' . $inicio_dt->format('H:i'),
+            'aguarda_confirmacao'  => $status === 'pendente_aprovacao',
+        ];
+    } catch (Throwable $e) {
+        error_log('[WA] Erro ao criar agendamento: ' . $e->getMessage());
+        return ['erro' => 'Não foi possível criar o agendamento. Tente novamente.'];
+    }
+}
+
+function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array {
+    if (!$paciente_id) return ['erro' => 'paciente_id é obrigatório'];
+
+    $stmt = $pdo->prepare(
+        "SELECT s.id, s.inicio, s.status, s.modalidade,
+                ps.nome_exibicao AS profissional, t.nome AS tipo
+         FROM sessoes s
+         JOIN psicologas ps         ON ps.id = s.psicologa_id AND ps.clinica_id = ?
+         JOIN tipos_atendimento t   ON t.id  = s.tipo_id
+         WHERE s.paciente_id = ?
+           AND s.inicio >= NOW()
+           AND s.status NOT IN ('cancelada_paciente','cancelada_clinica')
+         ORDER BY s.inicio
+         LIMIT 5"
+    );
+    $stmt->execute([$clinica_id, $paciente_id]);
+    $rows = $stmt->fetchAll();
+
+    if (empty($rows)) {
+        return ['sessoes' => [], 'mensagem' => 'Nenhuma sessão agendada.'];
+    }
+
+    $dias   = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    $meses  = ['', 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+    $status = [
+        'agendada'           => 'Confirmada',
+        'pendente_aprovacao' => 'Aguardando confirmação da clínica',
+        'confirmada'         => 'Confirmada',
+    ];
+
+    $lista = [];
+    foreach ($rows as $r) {
+        $dt      = new DateTime($r['inicio']);
+        $lista[] = [
+            'id'          => (int)$r['id'],
+            'exibicao'    => $dias[(int)$dt->format('w')] . ', '
+                           . $dt->format('d') . '/' . $meses[(int)$dt->format('m')]
+                           . ' às ' . $dt->format('H:i'),
+            'profissional'=> $r['profissional'],
+            'tipo'        => $r['tipo'],
+            'modalidade'  => $r['modalidade'],
+            'status'      => $status[$r['status']] ?? $r['status'],
+        ];
+    }
+
+    return ['sessoes' => $lista];
+}
+
+function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PDO $pdo): array {
+    if (!$sessao_id) return ['erro' => 'sessao_id é obrigatório'];
+
+    $stmt = $pdo->prepare(
+        "SELECT s.id, s.inicio, s.status, ps.nome_exibicao AS profissional
+         FROM sessoes s
+         JOIN psicologas ps ON ps.id = s.psicologa_id AND ps.clinica_id = ?
+         WHERE s.id = ?"
+    );
+    $stmt->execute([$clinica_id, $sessao_id]);
+    $sessao = $stmt->fetch();
+
+    if (!$sessao) return ['erro' => 'Sessão não encontrada.'];
+
+    if (in_array($sessao['status'], ['cancelada_paciente', 'cancelada_clinica', 'realizada'])) {
+        return ['erro' => 'Esta sessão não pode ser cancelada.'];
+    }
+
+    $pdo->prepare(
+        "UPDATE sessoes
+         SET status = 'cancelada_paciente', motivo_cancelamento = ?, cancelada_em = NOW()
+         WHERE id = ?"
+    )->execute([$motivo, $sessao_id]);
+
+    $dt = new DateTime($sessao['inicio']);
+    return [
+        'sucesso'     => true,
+        'sessao_id'   => $sessao_id,
+        'exibicao'    => $dt->format('d/m/Y') . ' às ' . $dt->format('H:i'),
+        'profissional'=> $sessao['profissional'],
+    ];
+}
+
+// ── Gestão de conversa ────────────────────────────────────────────────────────
+
+function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): array {
+    $stmt = $pdo->prepare(
+        'SELECT historico, contexto, paciente_id FROM whatsapp_conversas
+         WHERE telefone = ? AND clinica_id = ?'
+    );
+    $stmt->execute([$telefone, $clinica_id]);
+    $row = $stmt->fetch();
+
+    if (!$row) return ['historico' => [], 'contexto' => [], 'paciente_id' => null];
+
+    return [
+        'historico'   => ($row['historico'] ?? null) ? json_decode($row['historico'], true) : [],
+        'contexto'    => ($row['contexto']  ?? null) ? json_decode($row['contexto'],  true) : [],
+        'paciente_id' => $row['paciente_id'] ? (int)$row['paciente_id'] : null,
+    ];
+}
+
+function _wa_salvar_conversa(
+    string $telefone,
+    int    $clinica_id,
+    array  $historico,
+    array  $contexto,
+    ?int   $paciente_id,
+    PDO    $pdo
+): void {
+    $pdo->prepare(
+        'INSERT INTO whatsapp_conversas
+            (clinica_id, telefone, paciente_id, historico, contexto)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            paciente_id   = VALUES(paciente_id),
+            historico     = VALUES(historico),
+            contexto      = VALUES(contexto),
+            atualizado_em = NOW()'
+    )->execute([
+        $clinica_id,
+        $telefone,
+        $paciente_id,
+        json_encode($historico, JSON_UNESCAPED_UNICODE),
+        json_encode($contexto,  JSON_UNESCAPED_UNICODE),
+    ]);
+}

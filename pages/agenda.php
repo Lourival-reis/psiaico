@@ -1,0 +1,680 @@
+<?php
+$titulo       = 'Agenda';
+$pagina_atual = 'agenda';
+include __DIR__ . '/../components/layout.php';
+?>
+
+<div class="page-header">
+  <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+    <h1 class="page-title" style="margin:0;">Agenda</h1>
+    <select id="sel-psicologa" class="form-control" style="max-width:220px;">
+      <option value="">Selecione o profissional…</option>
+    </select>
+  </div>
+  <div style="display:flex;gap:.5rem;">
+    <button class="btn btn-outline" onclick="abrirModalBloqueio()">Bloquear horário</button>
+    <button class="btn btn-primary" onclick="abrirModalAgendar()">+ Agendar</button>
+  </div>
+</div>
+
+<!-- Week navigation -->
+<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1rem;">
+  <button class="btn btn-outline btn-sm" id="btn-semana-ant">&#8592; Anterior</button>
+  <span id="label-semana" style="font-weight:600;min-width:220px;text-align:center;"></span>
+  <button class="btn btn-outline btn-sm" id="btn-semana-prox">Próxima &#8594;</button>
+</div>
+
+<!-- Agenda grid -->
+<div class="card">
+  <div class="table-wrapper" style="overflow-x:auto;">
+    <table class="table" id="tabela-agenda" style="min-width:700px;">
+      <thead id="agenda-head"></thead>
+      <tbody id="agenda-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal detalhe de sessão -->
+<div class="modal-overlay" id="modal-sessao">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="ses-titulo">Sessão</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-sessao')">✕</button>
+    </div>
+    <div class="modal-body" id="ses-corpo"></div>
+    <div class="modal-footer" id="ses-acoes"></div>
+  </div>
+</div>
+
+<!-- Modal cancelar sessão -->
+<div class="modal-overlay" id="modal-cancelar">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <span class="modal-title">Cancelar Sessão</span>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-cancelar')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Cancelado por *</label>
+        <select id="cancel-tipo" class="form-control">
+          <option value="cancelada_paciente">Paciente</option>
+          <option value="cancelada_clinica">Clínica</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Motivo</label>
+        <input type="text" id="cancel-motivo" class="form-control" placeholder="Opcional">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-cancelar')">Voltar</button>
+      <button class="btn btn-danger" onclick="confirmarCancelamento()">Confirmar cancelamento</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal agendar -->
+<div class="modal-overlay" id="modal-agendar">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Nova Sessão</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-agendar')">✕</button>
+    </div>
+    <form id="form-agendar">
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label">Profissional *</label>
+          <select class="form-control" id="ag-psicologa_id" required></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Paciente *</label>
+          <input type="text" class="form-control" id="ag-pac-search" placeholder="Digite o nome ou telefone…" autocomplete="off">
+          <div id="ag-pac-results" style="border:1px solid var(--border);border-radius:var(--radius);background:#fff;max-height:160px;overflow-y:auto;display:none;"></div>
+          <input type="hidden" id="ag-paciente_id">
+          <span id="ag-pac-selected" style="color:var(--primary);font-size:.85rem;"></span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+          <div class="form-group">
+            <label class="form-label">Tipo *</label>
+            <select class="form-control" id="ag-tipo_id" required>
+              <option value="">Selecione…</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Modalidade *</label>
+            <select class="form-control" id="ag-modalidade" required>
+              <option value="presencial">Presencial</option>
+              <option value="online">Online</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Data *</label>
+          <input type="date" class="form-control" id="ag-data" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Horários disponíveis</label>
+          <div id="ag-slots" style="display:flex;flex-wrap:wrap;gap:.5rem;min-height:40px;">
+            <span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>
+          </div>
+          <input type="hidden" id="ag-inicio">
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" onclick="buscarSlots()">Buscar horários disponíveis</button>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-agendar')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btn-confirmar-ag" disabled>Confirmar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Modal bloqueio -->
+<div class="modal-overlay" id="modal-bloqueio">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="bloq-titulo">Bloquear Horário</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-bloqueio')">✕</button>
+    </div>
+    <form id="form-bloqueio">
+      <div class="modal-body">
+        <input type="hidden" id="bloq-id">
+        <div class="form-group">
+          <label class="form-label">Profissional *</label>
+          <select class="form-control" id="bloq-psicologa_id" required></select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+          <div class="form-group">
+            <label class="form-label">Início *</label>
+            <input type="datetime-local" class="form-control" id="bloq-inicio" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Fim *</label>
+            <input type="datetime-local" class="form-control" id="bloq-fim" required>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Motivo</label>
+          <input type="text" class="form-control" id="bloq-motivo" placeholder="Ex.: Reunião, férias, indisponível…">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger" id="btn-excluir-bloq" style="display:none;margin-right:auto;" onclick="excluirBloqueio()">Remover bloqueio</button>
+        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-bloqueio')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btn-salvar-bloq">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<?php
+$inline_js = <<<'JS'
+// ---- State ----
+let semanaOffset = 0;
+let psiId        = '';
+let sessoes      = [];
+let bloqueios    = [];
+let pacSearch    = null;
+
+// ---- Week helpers ----
+function getSegunda(offset = 0) {
+  const d = new Date();
+  const dia = d.getDay();
+  const diff = dia === 0 ? -6 : 1 - dia;
+  d.setDate(d.getDate() + diff + offset * 7);
+  d.setHours(0,0,0,0);
+  return d;
+}
+
+function fmtISO(d) {
+  return d.toISOString().slice(0,10);
+}
+
+function fmtDia(d) {
+  return d.toLocaleDateString('pt-BR', { weekday:'short', day:'2-digit', month:'2-digit' });
+}
+
+function atualizarLabelSemana() {
+  const seg = getSegunda(semanaOffset);
+  const sex = new Date(seg); sex.setDate(sex.getDate() + 5);
+  document.getElementById('label-semana').textContent =
+    `Semana de ${seg.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} a ${sex.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})}`;
+}
+
+// ---- Load sessions ----
+async function carregarAgenda() {
+  if (!psiId) {
+    document.getElementById('agenda-head').innerHTML = '';
+    document.getElementById('agenda-body').innerHTML = '<tr><td style="padding:2rem;text-align:center;color:var(--text-muted);">Selecione um profissional para ver a agenda.</td></tr>';
+    return;
+  }
+  const seg = getSegunda(semanaOffset);
+  const sex = new Date(seg); sex.setDate(sex.getDate() + 5);
+  const [rSes, rBloq] = await Promise.all([
+    get(`/sessoes/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+    get(`/bloqueios/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+  ]);
+  sessoes   = rSes?.ok  ? rSes.data  : [];
+  bloqueios = rBloq?.ok ? rBloq.data : [];
+  renderAgenda(seg);
+}
+
+// ---- Render grid ----
+function renderAgenda(seg) {
+  const dias = [];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(seg); d.setDate(d.getDate() + i);
+    dias.push(d);
+  }
+
+  // Build session map keyed by YYYY-MM-DD + hour
+  const sesMap = {};
+  sessoes.forEach(s => {
+    const dt   = new Date(s.inicio);
+    const key  = `${fmtISO(dt)}_${dt.getHours()}`;
+    if (!sesMap[key]) sesMap[key] = [];
+    sesMap[key].push({ tipo: 'sessao', data: s });
+  });
+
+  // Map bloqueios into the same grid (cover every hour they span)
+  bloqueios.forEach(b => {
+    const dtI = new Date(b.inicio);
+    const dtF = new Date(b.fim);
+    for (let h = dtI.getHours(); h <= Math.min(dtF.getHours(), 21); h++) {
+      const key = `${fmtISO(dtI)}_${h}`;
+      if (!sesMap[key]) sesMap[key] = [];
+      // Only add once per hour slot
+      if (!sesMap[key].some(e => e.tipo === 'bloqueio' && e.data.id === b.id)) {
+        sesMap[key].push({ tipo: 'bloqueio', data: b });
+      }
+    }
+  });
+
+  // Header
+  let head = '<tr><th style="min-width:60px;">Hora</th>';
+  dias.forEach(d => {
+    const hoje = fmtISO(new Date()) === fmtISO(d);
+    head += `<th style="${hoje ? 'background:var(--primary-light,#f0f4ff);' : ''}">${fmtDia(d)}</th>`;
+  });
+  head += '</tr>';
+  document.getElementById('agenda-head').innerHTML = head;
+
+  // Body: 7h – 21h
+  let body = '';
+  for (let h = 7; h <= 21; h++) {
+    body += `<tr><td style="color:var(--text-muted);font-size:.8rem;white-space:nowrap;padding:.35rem .5rem;">${String(h).padStart(2,'0')}:00</td>`;
+    dias.forEach(d => {
+      const key  = `${fmtISO(d)}_${h}`;
+      const itens = sesMap[key] || [];
+      let cell    = '';
+      itens.forEach(item => {
+        if (item.tipo === 'bloqueio') {
+          const b    = item.data;
+          const hI   = new Date(b.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+          const hF   = new Date(b.fim).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+          cell += `<div style="background:#374151;color:#e5e7eb;border-radius:4px;padding:.2rem .4rem;font-size:.72rem;margin-bottom:.2rem;cursor:pointer;border-left:3px solid #9ca3af;"
+                        title="Bloqueio: ${b.motivo || 'sem motivo'}"
+                        onclick="verBloqueio(${b.id})">
+                     ${hI}–${hF} ${b.motivo ? '· ' + b.motivo : 'Bloqueado'}
+                   </div>`;
+        } else {
+          const s    = item.data;
+          const cores = {
+            agendada:           '#3b82f6',
+            confirmada:         '#22c55e',
+            realizada:          '#16a34a',
+            falta:              '#ef4444',
+            cancelada_paciente: '#9ca3af',
+            cancelada_clinica:  '#9ca3af',
+            pendente_aprovacao: '#f59e0b',
+          };
+          const cor  = cores[s.status] || '#9ca3af';
+          const hora = new Date(s.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+          cell += `<div style="background:${cor};color:#fff;border-radius:4px;padding:.2rem .4rem;font-size:.72rem;margin-bottom:.2rem;cursor:pointer;"
+                        title="${s.paciente_nome_exibicao || ''} — ${s.tipo_nome || ''}"
+                        onclick="verSessao(${s.id})">
+                     ${hora} ${s.paciente_nome_tratamento || s.paciente_nome_exibicao || ''}
+                   </div>`;
+        }
+      });
+      body += `<td style="vertical-align:top;padding:.25rem;">${cell}</td>`;
+    });
+    body += '</tr>';
+  }
+  document.getElementById('agenda-body').innerHTML = body;
+}
+
+let sessaoAtualId = null;
+
+async function verSessao(id) {
+  const r = await get(`/sessoes/item.php?id=${id}`);
+  if (!r?.ok) { toast('Erro ao carregar sessão.', 'error'); return; }
+  const s = r.data;
+  sessaoAtualId = s.id;
+
+  const dt     = new Date(s.inicio);
+  const dtFim  = new Date(s.fim);
+  const fmtDt  = dt.toLocaleDateString('pt-BR', {weekday:'long',day:'2-digit',month:'long',year:'numeric',timeZone:'America/Sao_Paulo'});
+  const fmtH   = dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+  const fmtHF  = dtFim.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+
+  document.getElementById('ses-titulo').textContent = `${fmtDt} — ${fmtH}`;
+
+  const pac  = s.paciente;
+  const badge = badgeStatus(s.status);
+  document.getElementById('ses-corpo').innerHTML = `
+    <div style="display:grid;gap:.6rem;font-size:.9rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="color:var(--text-muted);">Status</span>
+        ${badge}
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Paciente</span>
+        <strong>${pac?.nome_exibicao || '—'}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Profissional</span>
+        <span>${s.psicologa?.nome_exibicao || '—'}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Tipo</span>
+        <span>${s.tipo?.nome || '—'}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Horário</span>
+        <span>${fmtH} – ${fmtHF}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Modalidade</span>
+        <span>${s.modalidade}</span>
+      </div>
+      ${parseFloat(s.valor_paciente) > 0 ? `
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Valor paciente</span>
+        <span>${fmtMoeda(s.valor_paciente)}</span>
+      </div>` : ''}
+      ${s.motivo_cancelamento ? `
+      <div style="display:flex;justify-content:space-between;">
+        <span style="color:var(--text-muted);">Motivo cancel.</span>
+        <span>${s.motivo_cancelamento}</span>
+      </div>` : ''}
+    </div>`;
+
+  // Botões de ação por status
+  const acoes = document.getElementById('ses-acoes');
+  const isCancelada = ['cancelada_paciente','cancelada_clinica'].includes(s.status);
+  const isEncerrada = ['realizada','falta'].includes(s.status) || isCancelada;
+
+  if (isEncerrada) {
+    acoes.innerHTML = `<button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>`;
+  } else {
+    let btns = `<button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>`;
+    if (s.status === 'agendada') {
+      btns += `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>`;
+    }
+    if (['agendada','confirmada'].includes(s.status)) {
+      btns += `<button class="btn btn-primary" onclick="mudarStatus('realizada')">Realizada</button>`;
+      btns += `<button class="btn btn-outline" onclick="mudarStatus('falta')">Falta</button>`;
+      btns += `<button class="btn btn-danger" onclick="abrirCancelamento()" style="margin-left:auto;">Cancelar</button>`;
+    }
+    acoes.innerHTML = btns;
+  }
+
+  openModal('modal-sessao');
+}
+
+async function mudarStatus(novoStatus) {
+  const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, { status: novoStatus });
+  if (r?.ok) {
+    toast('Status atualizado.', 'success');
+    closeModal('modal-sessao');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro.', 'error');
+  }
+}
+
+function abrirCancelamento() {
+  closeModal('modal-sessao');
+  document.getElementById('cancel-motivo').value = '';
+  openModal('modal-cancelar');
+}
+
+async function confirmarCancelamento() {
+  const tipo   = document.getElementById('cancel-tipo').value;
+  const motivo = document.getElementById('cancel-motivo').value.trim();
+  const body   = { status: tipo };
+  if (motivo) body.motivo_cancelamento = motivo;
+  const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
+  if (r?.ok) {
+    toast('Sessão cancelada.', 'success');
+    closeModal('modal-cancelar');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro.', 'error');
+  }
+}
+
+// ---- Navigation ----
+document.getElementById('btn-semana-ant').addEventListener('click', () => {
+  semanaOffset--;
+  atualizarLabelSemana();
+  carregarAgenda();
+});
+document.getElementById('btn-semana-prox').addEventListener('click', () => {
+  semanaOffset++;
+  atualizarLabelSemana();
+  carregarAgenda();
+});
+
+// ---- Select psicóloga ----
+async function carregarPsicologas() {
+  const r = await get('/psicologas/index.php?ativo=1');
+  if (!r?.ok) return;
+  const sel1 = document.getElementById('sel-psicologa');
+  const sel2 = document.getElementById('ag-psicologa_id');
+  const sel3 = document.getElementById('bloq-psicologa_id');
+  r.data.forEach(p => {
+    sel1.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
+    sel2.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
+    sel3.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
+  });
+  // Auto-select if psicologa perfil
+  const user = Auth.user;
+  if (user?.perfil === 'psicologa' && user?.psicologa_id) {
+    sel1.value = user.psicologa_id;
+    sel2.value = user.psicologa_id;
+    psiId = String(user.psicologa_id);
+    carregarAgenda();
+  }
+}
+
+document.getElementById('sel-psicologa').addEventListener('change', (e) => {
+  psiId = e.target.value;
+  document.getElementById('ag-psicologa_id').value = psiId;
+  carregarAgenda();
+});
+
+// ---- Tipos ----
+async function carregarTipos() {
+  const r = await get('/tipos/index.php?ativo=1');
+  if (!r?.ok) return;
+  const sel = document.getElementById('ag-tipo_id');
+  r.data.forEach(t => {
+    sel.innerHTML += `<option value="${t.id}" data-dur="${t.duracao_min}">${t.nome} (${t.duracao_min}min)</option>`;
+  });
+}
+
+// ---- Patient search ----
+let pacTimer = null;
+document.getElementById('ag-pac-search').addEventListener('input', (e) => {
+  clearTimeout(pacTimer);
+  const q = e.target.value;
+  if (q.length < 2) { document.getElementById('ag-pac-results').style.display = 'none'; return; }
+  pacTimer = setTimeout(async () => {
+    const r = await get(`/pacientes/index.php?q=${encodeURIComponent(q)}&ativo=1`);
+    if (!r?.ok) return;
+    const div = document.getElementById('ag-pac-results');
+    if (!r.data.length) { div.style.display = 'none'; return; }
+    div.innerHTML = r.data.slice(0,8).map(p =>
+      `<div style="padding:.4rem .75rem;cursor:pointer;" onmousedown="selecionarPac(${p.id},'${(p.nome_exibicao||'').replace(/'/g,"\\'")}')">
+         ${p.nome_exibicao} — ${p.telefone_whatsapp}
+       </div>`
+    ).join('');
+    div.style.display = 'block';
+  }, 250);
+});
+
+function selecionarPac(id, nome) {
+  document.getElementById('ag-paciente_id').value  = id;
+  document.getElementById('ag-pac-search').value   = nome;
+  document.getElementById('ag-pac-selected').textContent = `Paciente: ${nome}`;
+  document.getElementById('ag-pac-results').style.display = 'none';
+}
+
+// ---- Buscar slots ----
+async function buscarSlots() {
+  const psi  = document.getElementById('ag-psicologa_id').value;
+  const tipo = document.getElementById('ag-tipo_id').value;
+  const mod  = document.getElementById('ag-modalidade').value;
+  const data = document.getElementById('ag-data').value;
+  if (!psi || !tipo || !mod || !data) {
+    toast('Preencha profissional, tipo, modalidade e data.', 'error'); return;
+  }
+  const r = await get(`/disponibilidade/horarios.php?psicologa_id=${psi}&tipo_id=${tipo}&modalidade=${mod}&data_inicio=${data}&data_fim=${data}&max=20`);
+  const div = document.getElementById('ag-slots');
+  if (!r?.ok || !r.data.length) {
+    div.innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Nenhum horário disponível para esta data.</span>';
+    return;
+  }
+  div.innerHTML = r.data.map(s => {
+    const h = new Date(s.inicio).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'});
+    return `<button type="button" class="btn btn-sm btn-outline slot-btn" data-inicio="${s.inicio}">${h}</button>`;
+  }).join('');
+  div.querySelectorAll('.slot-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      div.querySelectorAll('.slot-btn').forEach(b => b.classList.remove('btn-primary'));
+      btn.classList.add('btn-primary');
+      btn.classList.remove('btn-outline');
+      document.getElementById('ag-inicio').value = btn.dataset.inicio;
+      document.getElementById('btn-confirmar-ag').disabled = false;
+    });
+  });
+}
+
+// ---- Submit ----
+async function enviarAgendamento(forcar = false) {
+  const pacId  = document.getElementById('ag-paciente_id').value;
+  const psi    = document.getElementById('ag-psicologa_id').value;
+  const tipo   = document.getElementById('ag-tipo_id').value;
+  const mod    = document.getElementById('ag-modalidade').value;
+  const inicio = document.getElementById('ag-inicio').value;
+  if (!pacId || !psi || !tipo || !mod || !inicio) {
+    toast('Preencha todos os campos e selecione um horário.', 'error'); return;
+  }
+
+  const body = {
+    paciente_id:  parseInt(pacId),
+    psicologa_id: parseInt(psi),
+    tipo_id:      parseInt(tipo),
+    modalidade:   mod,
+    inicio,
+    origem: 'painel',
+  };
+  if (forcar) body.forcar = true;
+
+  const r = await post('/sessoes/index.php', body);
+
+  if (r?.ok) {
+    toast('Sessão agendada com sucesso!', 'success');
+    closeModal('modal-agendar');
+    document.getElementById('form-agendar').reset();
+    document.getElementById('ag-pac-selected').textContent = '';
+    document.getElementById('ag-paciente_id').value = '';
+    document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
+    document.getElementById('btn-confirmar-ag').disabled = true;
+    psiId = psi;
+    document.getElementById('sel-psicologa').value = psi;
+    carregarAgenda();
+    return;
+  }
+
+  // Conflito de horário — oferecer override apenas para humanos
+  if (r?.status === 409 || r?.message?.includes('Conflito')) {
+    const perfil = Auth.user?.perfil;
+    if (!['admin', 'recepcao'].includes(perfil)) {
+      toast(r.message || 'Conflito de horário.', 'error');
+      return;
+    }
+    const confirmar = await confirmarDialog(
+      'Conflito de horário',
+      `<p>${r.message || 'Já existe uma sessão neste horário.'}</p>
+       <p style="margin-top:.5rem;color:var(--text-muted);font-size:.875rem;">
+         Deseja agendar mesmo assim? O profissional ficará com duas sessões simultâneas.
+       </p>`,
+      'Agendar assim mesmo',
+      'btn-warning'
+    );
+    if (confirmar) await enviarAgendamento(true);
+    return;
+  }
+
+  toast(r?.message || 'Erro ao agendar', 'error');
+}
+
+document.getElementById('form-agendar').addEventListener('submit', (e) => {
+  e.preventDefault();
+  enviarAgendamento();
+});
+
+function abrirModalAgendar() {
+  document.getElementById('form-agendar').reset();
+  document.getElementById('ag-pac-selected').textContent = '';
+  document.getElementById('ag-paciente_id').value = '';
+  document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
+  document.getElementById('btn-confirmar-ag').disabled = true;
+  if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
+  // Default date to today
+  document.getElementById('ag-data').value = new Date().toISOString().slice(0,10);
+  openModal('modal-agendar');
+}
+
+// ---- Bloqueios ----
+function abrirModalBloqueio() {
+  document.getElementById('bloq-id').value          = '';
+  document.getElementById('bloq-motivo').value       = '';
+  document.getElementById('bloq-titulo').textContent = 'Bloquear Horário';
+  document.getElementById('btn-excluir-bloq').style.display = 'none';
+  document.getElementById('btn-salvar-bloq').style.display  = 'inline-flex';
+
+  // Default: hoje 09:00 → 10:00
+  const hoje = new Date();
+  const pad  = n => String(n).padStart(2,'0');
+  const base = `${hoje.getFullYear()}-${pad(hoje.getMonth()+1)}-${pad(hoje.getDate())}`;
+  document.getElementById('bloq-inicio').value = `${base}T09:00`;
+  document.getElementById('bloq-fim').value    = `${base}T10:00`;
+  if (psiId) document.getElementById('bloq-psicologa_id').value = psiId;
+  openModal('modal-bloqueio');
+}
+
+async function verBloqueio(id) {
+  const r = await get(`/bloqueios/item.php?id=${id}`);
+  if (!r?.ok) { toast('Erro ao carregar bloqueio.', 'error'); return; }
+  const b = r.data;
+  document.getElementById('bloq-id').value          = b.id;
+  document.getElementById('bloq-psicologa_id').value = b.psicologa_id || '';
+  document.getElementById('bloq-inicio').value       = b.inicio.replace(' ','T').slice(0,16);
+  document.getElementById('bloq-fim').value          = b.fim.replace(' ','T').slice(0,16);
+  document.getElementById('bloq-motivo').value       = b.motivo || '';
+  document.getElementById('bloq-titulo').textContent = 'Editar Bloqueio';
+  document.getElementById('btn-excluir-bloq').style.display = 'inline-flex';
+  document.getElementById('btn-salvar-bloq').style.display  = 'inline-flex';
+  openModal('modal-bloqueio');
+}
+
+async function excluirBloqueio() {
+  const id = document.getElementById('bloq-id').value;
+  const ok = await confirmarExclusao('Remover Bloqueio', '<p>Deseja remover este bloqueio de horário?</p>');
+  if (!ok) return;
+  const r = await del(`/bloqueios/item.php?id=${id}`);
+  if (r?.ok) {
+    toast('Bloqueio removido.', 'success');
+    closeModal('modal-bloqueio');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro ao remover.', 'error');
+  }
+}
+
+document.getElementById('form-bloqueio').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id      = document.getElementById('bloq-id').value;
+  const psiSel  = document.getElementById('bloq-psicologa_id').value;
+  const inicio  = document.getElementById('bloq-inicio').value;
+  const fim     = document.getElementById('bloq-fim').value;
+  const motivo  = document.getElementById('bloq-motivo').value.trim();
+  if (!psiSel || !inicio || !fim) { toast('Preencha profissional, início e fim.', 'error'); return; }
+  if (inicio >= fim) { toast('O fim deve ser depois do início.', 'error'); return; }
+
+  const body = { psicologa_id: parseInt(psiSel), inicio, fim };
+  if (motivo) body.motivo = motivo;
+
+  const r = id
+    ? await put(`/bloqueios/item.php?id=${id}`, body)
+    : await post('/bloqueios/index.php', body);
+  if (r?.ok) {
+    toast(id ? 'Bloqueio atualizado.' : 'Bloqueio criado.', 'success');
+    closeModal('modal-bloqueio');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro ao salvar.', 'error');
+  }
+});
+
+// ---- Init ----
+atualizarLabelSemana();
+carregarPsicologas();
+carregarTipos();
+JS;
+include __DIR__ . '/../components/layout_end.php';
+?>

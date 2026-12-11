@@ -1,0 +1,115 @@
+<?php
+// api/whatsapp/webhook.php — Webhook Meta WhatsApp Cloud API
+
+require_once __DIR__ . '/../../includes/config.php';
+require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/whatsapp.php';
+require_once __DIR__ . '/../../includes/agent_wa.php';
+
+// ── Verificação do webhook (GET) ──────────────────────────────────────────────
+// Meta faz um GET para confirmar que a URL pertence a você
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    $mode      = $_GET['hub.mode']         ?? '';
+    $token     = $_GET['hub.verify_token'] ?? '';
+    $challenge = $_GET['hub.challenge']    ?? '';
+
+    if ($mode === 'subscribe' && $token === WA_VERIFY_TOKEN) {
+        http_response_code(200);
+        echo $challenge;
+    } else {
+        http_response_code(403);
+        echo 'Verificação falhou';
+    }
+    exit;
+}
+
+// ── Recebimento de mensagens (POST) ───────────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Responde 200 imediatamente — Meta não fará retry
+    http_response_code(200);
+    echo 'OK';
+
+    // Lê o payload após o flush
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } else {
+        ob_end_flush();
+        flush();
+    }
+
+    $raw  = file_get_contents('php://input');
+    $data = json_decode($raw, true);
+
+    if (!$data || ($data['object'] ?? '') !== 'whatsapp_business_account') exit;
+
+    foreach ($data['entry'] ?? [] as $entry) {
+        foreach ($entry['changes'] ?? [] as $change) {
+            if (($change['field'] ?? '') !== 'messages') continue;
+
+            $value = $change['value'] ?? [];
+
+            // Identifica a clínica pelo phone_number_id do payload
+            $phone_number_id = $value['metadata']['phone_number_id'] ?? '';
+            $clinica_id      = wa_clinica_por_phone_id($phone_number_id);
+            if (!$clinica_id) {
+                error_log('[WA Webhook] phone_number_id desconhecido: ' . $phone_number_id);
+                continue;
+            }
+
+            // Verifica se o agente está ativo para esta clínica
+            $cfg = wa_config($clinica_id);
+            if (($cfg['wa_ativo'] ?? '0') !== '1') continue;
+
+            foreach ($value['messages'] ?? [] as $msg) {
+                // Por enquanto apenas mensagens de texto
+                if (($msg['type'] ?? '') !== 'text') continue;
+
+                $from       = $msg['from']          ?? '';
+                $message_id = $msg['id']             ?? '';
+                $texto      = $msg['text']['body']   ?? '';
+
+                if (!$from || !$texto) continue;
+
+                // Deduplicação — evita processar a mesma mensagem duas vezes
+                if (_wa_ja_processada($message_id)) continue;
+                _wa_marcar_processada($message_id);
+
+                // Marca como lida (duplo check azul)
+                wa_mark_read($message_id, $clinica_id);
+
+                // Processa com o agente e responde
+                try {
+                    $resposta = agent_processar($from, $texto, $clinica_id);
+                    wa_send_text($from, $resposta, $clinica_id);
+                } catch (Throwable $e) {
+                    error_log('[WA Webhook] Erro ao processar mensagem de ' . $from . ': ' . $e->getMessage());
+                    wa_send_text($from, 'Desculpe, ocorreu um erro interno. Por favor, tente novamente em alguns instantes. 🙏', $clinica_id);
+                }
+            }
+        }
+    }
+
+    exit;
+}
+
+http_response_code(405);
+
+// ── Deduplicação de mensagens ─────────────────────────────────────────────────
+
+function _wa_ja_processada(string $message_id): bool {
+    if (!$message_id) return false;
+    $pdo  = db();
+    $stmt = $pdo->prepare('SELECT 1 FROM whatsapp_mensagens WHERE message_id = ?');
+    $stmt->execute([$message_id]);
+    return (bool)$stmt->fetch();
+}
+
+function _wa_marcar_processada(string $message_id): void {
+    if (!$message_id) return;
+    try {
+        db()->prepare('INSERT IGNORE INTO whatsapp_mensagens (message_id) VALUES (?)')
+            ->execute([$message_id]);
+    } catch (Throwable $e) {
+        // Ignora — constraint UNIQUE garante idempotência
+    }
+}

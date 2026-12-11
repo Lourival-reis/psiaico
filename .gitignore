@@ -1,0 +1,31 @@
+# Dependências e cache
+vendor/
+node_modules/
+.cache/
+
+# Configuração com credenciais — nunca commitar
+includes/config.php
+
+# Logs
+*.log
+logs/
+
+# Uploads de pacientes/documentos (dados sensíveis)
+uploads/
+
+# SO e IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Capturas de tela e imagens soltas na raiz
+*.png
+*.jpg
+*.jpeg
+*.gif
+
+# SQL de dump com dados reais
+sql/dump_*.sql
+sql/backup_*.sql

@@ -1,0 +1,34 @@
+name: Deploy para Hostinger
+
+on:
+  push:
+    branches:
+      - main   # dispara a cada push na branch main
+
+jobs:
+  deploy:
+    name: FTP Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # necessário para detectar arquivos alterados
+
+      - name: Deploy via FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server:   ${{ secrets.FTP_HOST }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASS }}
+          port:     21
+          protocol: ftps             # FTPS (FTP sobre TLS) — mais seguro
+          server-dir: /public_html/psiaico/   # ← ajuste se o site estiver na raiz
+          local-dir: ./
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            sql/dump_*.sql
+            sql/backup_*.sql
