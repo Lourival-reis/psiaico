@@ -26,6 +26,7 @@ jobs:
           protocol: ftp
           server-dir: /public_html/psiaico/   # ← pasta destino no servidor FTP
           local-dir: ./
+          state-name: .psiaico-ftp-state.json
           exclude: |
             **/.git*
             **/.git*/**
