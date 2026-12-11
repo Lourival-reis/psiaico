@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         echo $challenge;
     } else {
         http_response_code(403);
-        echo 'Verificação falhou';
+        echo 'Verificação não aconteceu';
     }
     exit;
 }
