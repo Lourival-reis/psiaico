@@ -23,7 +23,7 @@ jobs:
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASS }}
           port:     21
-          protocol: ftps             # FTPS (FTP sobre TLS) — mais seguro
+          protocol: ftp
           server-dir: /public_html/psiaico/   # ← pasta destino no servidor FTP
           local-dir: ./
           exclude: |
