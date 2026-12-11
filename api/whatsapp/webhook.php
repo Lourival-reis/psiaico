@@ -2,12 +2,10 @@
 // api/whatsapp/webhook.php — Webhook Meta WhatsApp Cloud API
 
 require_once __DIR__ . '/../../includes/config.php';
-require_once __DIR__ . '/../../includes/db.php';
-require_once __DIR__ . '/../../includes/whatsapp.php';
-require_once __DIR__ . '/../../includes/agent_wa.php';
 
 // ── Verificação do webhook (GET) ──────────────────────────────────────────────
 // Meta faz um GET para confirmar que a URL pertence a você
+// Responde antes de carregar qualquer dependência pesada (DB, agente)
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $mode      = $_GET['hub.mode']         ?? '';
     $token     = $_GET['hub.verify_token'] ?? '';
@@ -24,7 +22,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 }
 
 // ── Recebimento de mensagens (POST) ───────────────────────────────────────────
+// Carrega dependências pesadas só aqui — o GET de verificação não precisa delas
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_once __DIR__ . '/../../includes/db.php';
+    require_once __DIR__ . '/../../includes/whatsapp.php';
+    require_once __DIR__ . '/../../includes/agent_wa.php';
     // Responde 200 imediatamente — Meta não fará retry
     http_response_code(200);
     echo 'OK';
