@@ -176,7 +176,10 @@ function renderPac(lista) {
     const cidadeUf = [p.cidade, p.uf].filter(Boolean).join('/') || '—';
     return `
     <tr style="cursor:pointer;" onclick="verPaciente(${p.id})">
-      <td><strong>${p.nome_exibicao}</strong>${p.nome_tratamento !== p.nome_exibicao ? `<br><small style="color:var(--text-muted)">${p.nome_tratamento}</small>` : ''}</td>
+      <td>
+        <strong>${p.nome_exibicao}</strong>${p.nome_tratamento !== p.nome_exibicao ? `<br><small style="color:var(--text-muted)">${p.nome_tratamento}</small>` : ''}
+        <br><small style="color:var(--text-muted);font-size:.72rem;">#${p.id}</small>
+      </td>
       <td>${p.telefone_whatsapp || '—'}</td>
       <td>${p.email || '—'}</td>
       <td>${cidadeUf}</td>
