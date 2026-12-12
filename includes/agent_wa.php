@@ -246,8 +246,11 @@ FORMATAÇÃO:
 - Prefira mensagens curtas com quebras de linha
 
 FLUXO DE ATENDIMENTO:
-1. Se o paciente não estiver identificado, use a ferramenta buscar_paciente_por_telefone com o número do remetente. Se não encontrar, pergunte o nome completo antes de prosseguir.
-2. Para agendar: identifique o paciente → tipo de atendimento → profissional → modalidade → horário → confirme os detalhes → chame criar_agendamento.
+1. SEMPRE inicie chamando buscar_paciente_por_telefone com o número do remetente antes de qualquer outra ação.
+   - Se encontrar o paciente E ele tiver psicologa_nome no retorno: cumprimente pelo nome e informe a profissional vinculada. Ex: "Olá, [nome]! Você já é paciente da [psicologa_nome] aqui na clínica. Como posso ajudar?"
+   - Se encontrar o paciente SEM profissional vinculada: cumprimente pelo nome e pergunte como pode ajudar.
+   - Se não encontrar: pergunte o nome completo para cadastro.
+2. Para agendar: identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver) → modalidade → horário → confirme os detalhes → chame criar_agendamento.
 3. Para cancelar: liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
 4. Use sempre as ferramentas para buscar dados reais — nunca invente informações.{$ctx_str}
 PROMPT;
@@ -510,10 +513,12 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     $ph   = implode(',', array_fill(0, count($variacoes), '?'));
     $stmt = $pdo->prepare(
-        "SELECT id, nome_registro, nome_social
-         FROM pacientes
-         WHERE clinica_id = ? AND ativo = 1
-           AND REGEXP_REPLACE(telefone_whatsapp, '[^0-9]', '') IN ($ph)
+        "SELECT p.id, p.nome_registro, p.nome_social,
+                ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+         FROM pacientes p
+         LEFT JOIN psicologas ps ON ps.id = p.psicologa_id
+         WHERE p.clinica_id = ? AND p.ativo = 1
+           AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
          LIMIT 1"
     );
     $stmt->execute(array_merge([$clinica_id], array_values($variacoes)));
@@ -524,12 +529,20 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
     }
 
     $nome = $pac['nome_social'] ?: $pac['nome_registro'];
-    return [
+    $result = [
         'encontrado'  => true,
         'paciente_id' => (int)$pac['id'],
         'nome'        => $nome,
         '_contexto'   => ['paciente_id' => (int)$pac['id']],
     ];
+
+    if ($pac['psicologa_id']) {
+        $result['psicologa_id']   = (int)$pac['psicologa_id'];
+        $result['psicologa_nome'] = $pac['psicologa_nome'];
+        $result['_contexto']['psicologa_id'] = (int)$pac['psicologa_id'];
+    }
+
+    return $result;
 }
 
 function _ft_registrar_paciente(
