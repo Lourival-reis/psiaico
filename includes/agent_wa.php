@@ -84,7 +84,16 @@ function _wa_claude_loop(
 
         // Uso de ferramentas
         if ($stop === 'tool_use') {
-            $messages[] = ['role' => 'assistant', 'content' => $resp['content']];
+            // Garante que `input` de cada tool_use seja objeto JSON ({}) e não array ([])
+            // PHP decodifica {} como [] e json_encode([]) vira [] — a API rejeita
+            $content = $resp['content'];
+            foreach ($content as &$bloco) {
+                if (($bloco['type'] ?? '') === 'tool_use' && is_array($bloco['input']) && empty($bloco['input'])) {
+                    $bloco['input'] = new stdClass();
+                }
+            }
+            unset($bloco);
+            $messages[] = ['role' => 'assistant', 'content' => $content];
             $resultados = [];
 
             foreach ($resp['content'] as $bloco) {
