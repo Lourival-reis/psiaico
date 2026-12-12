@@ -7,6 +7,16 @@ require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/disponibilidade.php';
 require_once __DIR__ . '/valores.php';
 
+// ── Log de debug ─────────────────────────────────────────────────────────────
+function _wa_log_agent(string $msg, mixed $data = null): void {
+    $logfile = __DIR__ . '/../logs/webhook_wa.log';
+    $line    = '[' . date('Y-m-d H:i:s') . '] [AGENT] ' . $msg;
+    if ($data !== null) {
+        $line .= ' ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    @file_put_contents($logfile, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+}
+
 // ── Ponto de entrada ──────────────────────────────────────────────────────────
 
 /**
@@ -153,14 +163,14 @@ function _wa_chamar_claude(array $messages, string $system, array $ferramentas):
     curl_close($ch);
 
     if ($err) {
-        error_log('[WA Claude] Erro curl: ' . $err);
+        _wa_log_agent('Claude API erro curl', ['erro' => $err]);
         return null;
     }
 
     $data = json_decode($body, true);
 
     if (!$data || !isset($data['content'])) {
-        error_log('[WA Claude] Resposta inválida (HTTP ' . $code . '): ' . $body);
+        _wa_log_agent('Claude API falhou', ['http' => $code, 'body' => substr($body, 0, 500)]);
         return null;
     }
 
@@ -191,8 +201,21 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
         }
     }
 
+    $hoje      = date('Y-m-d');
+    $dias_pt   = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
+    $hoje_nome = $dias_pt[(int)date('w')];
+
+    // Prompt personalizado da clínica (cadastrado na tela de configuração do WhatsApp)
+    $prompt_clinica = trim(_config('wa_prompt_clinica', '', $clinica_id));
+    $bloco_clinica  = $prompt_clinica
+        ? "\n\nINSTRUÇÕES ESPECÍFICAS DA CLÍNICA:\n{$prompt_clinica}"
+        : '';
+
     return <<<PROMPT
 Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
+
+DATA DE HOJE: {$hoje} ({$hoje_nome})
+Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.{$bloco_clinica}
 
 Você atende pelo WhatsApp e pode ajudar com:
 - Agendamento, confirmação, reagendamento e cancelamento de sessões
@@ -237,13 +260,15 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'buscar_horarios_disponiveis',
-            'description' => 'Busca horários livres para uma profissional nos próximos 14 dias.',
+            'description' => 'Busca horários livres para uma profissional. Aceita datas específicas para filtrar por dia (ex: "quarta da próxima semana", "amanhã"). Se o paciente pedir um dia específico, calcule a data a partir de hoje e passe em data_inicio e data_fim.',
             'input_schema' => [
                 'type'       => 'object',
                 'properties' => [
                     'psicologa_id' => ['type' => 'integer', 'description' => 'ID da profissional'],
                     'tipo_id'      => ['type' => 'integer', 'description' => 'ID do tipo de atendimento'],
                     'modalidade'   => ['type' => 'string',  'enum' => ['presencial', 'online'], 'description' => 'Modalidade desejada'],
+                    'data_inicio'  => ['type' => 'string',  'description' => 'Data inicial no formato YYYY-MM-DD. Se omitido, usa hoje.'],
+                    'data_fim'     => ['type' => 'string',  'description' => 'Data final no formato YYYY-MM-DD. Se omitido, usa data_inicio (busca só naquele dia) ou +14 dias se ambas omitidas.'],
                 ],
                 'required' => ['psicologa_id', 'tipo_id', 'modalidade'],
             ],
@@ -333,7 +358,9 @@ function _wa_executar_ferramenta(
             return _ft_buscar_horarios(
                 (int)($input['psicologa_id'] ?? 0),
                 (int)($input['tipo_id']      ?? 0),
-                $input['modalidade']           ?? 'presencial'
+                $input['modalidade']           ?? 'presencial',
+                $input['data_inicio']          ?? null,
+                $input['data_fim']             ?? null
             );
 
         case 'buscar_paciente_por_telefone':
@@ -426,14 +453,16 @@ function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
     return ['tipos' => $lista];
 }
 
-function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade): array {
+function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null): array {
     if (!$psicologa_id || !$tipo_id) {
         return ['erro' => 'psicologa_id e tipo_id são obrigatórios'];
     }
 
-    $inicio = date('Y-m-d');
-    $fim    = date('Y-m-d', strtotime('+14 days'));
-    $slots  = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], 8);
+    $inicio = $data_inicio ?? date('Y-m-d');
+    // Se só data_inicio foi passada, busca apenas naquele dia
+    $fim    = $data_fim ?? ($data_inicio ? $data_inicio : date('Y-m-d', strtotime('+14 days')));
+    $max    = $data_inicio ? 20 : 8; // dia específico: mostra mais opções
+    $slots  = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max);
 
     if (empty($slots)) {
         return [

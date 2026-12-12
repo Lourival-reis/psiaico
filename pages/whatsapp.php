@@ -66,6 +66,28 @@ include __DIR__ . '/../components/layout.php';
   </form>
 </div>
 
+<div class="card" style="margin-bottom:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Prompt de atendimento da clínica</span>
+  </div>
+  <p style="margin:.75rem 0 .5rem;font-size:.85rem;color:var(--text-secondary);">
+    Instruções genéricas que moldam o comportamento do agente: tom de voz, horários de funcionamento,
+    regras de atendimento, informações sobre a clínica. Não repita aqui dados já cadastrados
+    (profissionais, horários, valores) — o agente consulta esses dados automaticamente.
+  </p>
+  <div class="form-group">
+    <textarea id="wa_prompt_clinica" class="form-control" rows="8"
+              placeholder="Ex.:
+Atendemos de segunda a sexta, das 8h às 18h. Não realizamos atendimentos em feriados.
+Somos especializados em psicologia clínica para adultos e adolescentes.
+Sempre se apresente pelo nome e pergunte como pode ajudar.
+Em caso de crise ou emergência, oriente imediatamente o CVV (188) e encerre o atendimento automático.
+Não forneça previsão de retorno para cancelamentos — informe que a equipe entrará em contato."
+              style="resize:vertical;font-size:.88rem;"></textarea>
+    <div class="form-hint">Máximo recomendado: 1000 caracteres. Seja objetivo — menos é mais.</div>
+  </div>
+</div>
+
 <div class="card">
   <div class="card-header">
     <span class="card-title">URL do Webhook</span>
@@ -103,7 +125,7 @@ function toggleToken() {
   inp.type  = inp.type === 'password' ? 'text' : 'password';
 }
 
-const CAMPOS_TEXT = ['wa_phone_number_id', 'wa_access_token', 'wa_nome_agente'];
+const CAMPOS_TEXT = ['wa_phone_number_id', 'wa_access_token', 'wa_nome_agente', 'wa_prompt_clinica'];
 const CAMPOS_BOOL = ['wa_ativo'];
 
 async function carregar() {
