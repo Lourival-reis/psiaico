@@ -1,9 +1,7 @@
 <?php
 // api/whatsapp/webhook.php — Webhook Meta WhatsApp Cloud API
 
-require_once __DIR__ . '/../../includes/config.php';
-
-// ── Log de debug (desativar em produção quando não precisar) ──────────────────
+// ── Log de debug — definido ANTES de qualquer require para capturar erros de boot
 function _wa_log(string $msg, mixed $data = null): void {
     $logfile = __DIR__ . '/../../logs/webhook_wa.log';
 
@@ -25,6 +23,14 @@ _wa_log('REQUEST', [
     'user_agent'  => $_SERVER['HTTP_USER_AGENT'] ?? '',
     'query'       => $_SERVER['QUERY_STRING']   ?? '',
 ]);
+
+// Captura erros fatais do config.php e outros requires
+set_error_handler(function(int $errno, string $errstr, string $errfile, int $errline): bool {
+    _wa_log('PHP ERROR', ['errno' => $errno, 'msg' => $errstr, 'file' => basename($errfile), 'line' => $errline]);
+    return false;
+});
+
+require_once __DIR__ . '/../../includes/config.php';
 
 // ── Verificação do webhook (GET) ──────────────────────────────────────────────
 // Meta faz um GET para confirmar que a URL pertence a você
