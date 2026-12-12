@@ -245,14 +245,27 @@ FORMATAÇÃO:
 - Use traço (-) ou números para listar opções
 - Prefira mensagens curtas com quebras de linha
 
-FLUXO DE ATENDIMENTO:
-1. SEMPRE inicie chamando buscar_paciente_por_telefone com o número do remetente antes de qualquer outra ação.
-   - Se encontrar o paciente E ele tiver psicologa_nome no retorno: cumprimente pelo nome e informe a profissional vinculada. Ex: "Olá, [nome]! Você já é paciente da [psicologa_nome] aqui na clínica. Como posso ajudar?"
-   - Se encontrar o paciente SEM profissional vinculada: cumprimente pelo nome e pergunte como pode ajudar.
-   - Se não encontrar: pergunte o nome completo para cadastro.
-2. Para agendar: identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver) → modalidade → horário → confirme os detalhes → chame criar_agendamento.
-3. Para cancelar: liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
-4. Use sempre as ferramentas para buscar dados reais — nunca invente informações.{$ctx_str}
+FLUXO DE PRIMEIRO CONTATO (execute nesta ordem):
+1. Chame buscar_paciente_por_telefone com o número do remetente.
+2. DETECÇÃO DE CONVÊNIO/PLATAFORMA: analise o texto da primeira mensagem.
+   - Se contiver referência a plataforma ou convênio (ex: "vi no Zenklub", "sou do plano X", "código ABC"):
+     chame buscar_convenios e encontre o convênio pelo nome ou apelidos.
+     Se encontrar: chame vincular_paciente_convenio imediatamente.
+   - Se não contiver nenhuma referência: considere o paciente como particular.
+3. SAUDAÇÃO conforme o caso:
+   - Paciente NÃO cadastrado: apresente-se pelo nome, dê boas-vindas calorosas à clínica e pergunte o nome completo para cadastro.
+   - Paciente cadastrado COM profissional vinculada: cumprimente pelo nome e diga que já é paciente da profissional. Ex: "Olá, [nome]! Que bom ter você aqui. Você já é paciente da [psicologa_nome]. Como posso ajudar hoje?"
+   - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais).
+
+FLUXO DE AGENDAMENTO:
+- Identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver, senão a escolhida) → modalidade → horário disponível → confirme todos os detalhes → chame criar_agendamento.
+
+FLUXO DE CANCELAMENTO:
+- Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
+
+REGRAS GERAIS:
+- Use sempre as ferramentas para buscar dados reais — nunca invente informações.
+- Em caso de dúvida sobre convênio, pergunte ao paciente antes de vincular.{$ctx_str}
 PROMPT;
 }
 
@@ -283,6 +296,24 @@ function _wa_ferramentas(): array {
                     'data_fim'     => ['type' => 'string',  'description' => 'Data final no formato YYYY-MM-DD. Se omitido, usa data_inicio (busca só naquele dia) ou +14 dias se ambas omitidas.'],
                 ],
                 'required' => ['psicologa_id', 'tipo_id', 'modalidade'],
+            ],
+        ],
+        [
+            'name'        => 'buscar_convenios',
+            'description' => 'Lista os convênios e plataformas ativos da clínica com seus nomes e apelidos. Use para identificar se o paciente veio de alguma plataforma ou possui convênio mencionado na mensagem.',
+            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
+        ],
+        [
+            'name'        => 'vincular_paciente_convenio',
+            'description' => 'Vincula um paciente a um convênio ou plataforma. Use quando o paciente mencionar que veio de uma plataforma ou possui convênio.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'paciente_id'  => ['type' => 'integer', 'description' => 'ID do paciente'],
+                    'convenio_id'  => ['type' => 'integer', 'description' => 'ID do convênio identificado'],
+                    'numero_carteira' => ['type' => 'string', 'description' => 'Número da carteirinha ou código (opcional)'],
+                ],
+                'required' => ['paciente_id', 'convenio_id'],
             ],
         ],
         [
@@ -360,6 +391,17 @@ function _wa_executar_ferramenta(
     array  $contexto
 ): array {
     switch ($nome) {
+        case 'buscar_convenios':
+            return _ft_buscar_convenios($clinica_id, $pdo);
+
+        case 'vincular_paciente_convenio':
+            return _ft_vincular_convenio(
+                (int)($input['paciente_id']    ?? 0),
+                (int)($input['convenio_id']    ?? 0),
+                $input['numero_carteira']       ?? null,
+                $pdo
+            );
+
         case 'buscar_profissionais':
             return _ft_buscar_profissionais($clinica_id, $pdo);
 
@@ -415,6 +457,57 @@ function _wa_executar_ferramenta(
 }
 
 // ── Implementações das ferramentas ────────────────────────────────────────────
+
+function _ft_buscar_convenios(int $clinica_id, PDO $pdo): array {
+    $stmt = $pdo->prepare(
+        "SELECT id, nome, apelidos, categoria, codigo_link, instrucoes_agente
+         FROM convenios
+         WHERE clinica_id = ? AND ativo = 1
+         ORDER BY nome"
+    );
+    $stmt->execute([$clinica_id]);
+
+    $lista = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $lista[] = [
+            'id'               => (int)$r['id'],
+            'nome'             => $r['nome'],
+            'apelidos'         => $r['apelidos'] ? json_decode($r['apelidos'], true) : [],
+            'categoria'        => $r['categoria'],
+            'codigo_link'      => $r['codigo_link'],
+            'instrucoes'       => $r['instrucoes_agente'],
+        ];
+    }
+    return ['convenios' => $lista];
+}
+
+function _ft_vincular_convenio(int $paciente_id, int $convenio_id, ?string $numero_carteira, PDO $pdo): array {
+    if (!$paciente_id || !$convenio_id) {
+        return ['erro' => 'paciente_id e convenio_id são obrigatórios'];
+    }
+
+    try {
+        $pdo->prepare(
+            "INSERT INTO paciente_convenios (paciente_id, convenio_id, numero_carteira)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE numero_carteira = VALUES(numero_carteira)"
+        )->execute([$paciente_id, $convenio_id, $numero_carteira]);
+
+        // Busca o nome do convênio para confirmar
+        $stmt = $pdo->prepare('SELECT nome FROM convenios WHERE id = ?');
+        $stmt->execute([$convenio_id]);
+        $conv = $stmt->fetch();
+
+        return [
+            'sucesso'      => true,
+            'convenio'     => $conv['nome'] ?? '',
+            'mensagem'     => 'Paciente vinculado ao convênio com sucesso.',
+        ];
+    } catch (Throwable $e) {
+        error_log('[WA] Erro ao vincular convênio: ' . $e->getMessage());
+        return ['erro' => 'Não foi possível vincular o convênio.'];
+    }
+}
 
 function _ft_buscar_profissionais(int $clinica_id, PDO $pdo): array {
     $stmt = $pdo->prepare(
