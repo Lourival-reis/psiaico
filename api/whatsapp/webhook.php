@@ -3,6 +3,23 @@
 
 require_once __DIR__ . '/../../includes/config.php';
 
+// ── Log de debug (desativar em produção quando não precisar) ──────────────────
+function _wa_log(string $msg, mixed $data = null): void {
+    $logfile = __DIR__ . '/../../logs/webhook_wa.log';
+    $line    = '[' . date('Y-m-d H:i:s') . '] ' . $msg;
+    if ($data !== null) {
+        $line .= ' ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    @file_put_contents($logfile, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+}
+
+_wa_log('REQUEST', [
+    'method'      => $_SERVER['REQUEST_METHOD'] ?? '',
+    'ip'          => $_SERVER['REMOTE_ADDR']    ?? '',
+    'user_agent'  => $_SERVER['HTTP_USER_AGENT'] ?? '',
+    'query'       => $_SERVER['QUERY_STRING']   ?? '',
+]);
+
 // ── Verificação do webhook (GET) ──────────────────────────────────────────────
 // Meta faz um GET para confirmar que a URL pertence a você
 // Responde antes de carregar qualquer dependência pesada (DB, agente)
@@ -14,9 +31,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $challenge = $qs['hub.challenge']    ?? $qs['hub_challenge']    ?? '';
 
     if ($mode === 'subscribe' && $token === WA_VERIFY_TOKEN) {
+        _wa_log('GET verify OK', ['challenge' => $challenge]);
         http_response_code(200);
         echo $challenge;
     } else {
+        _wa_log('GET verify FALHOU', ['mode' => $mode, 'token' => $token]);
         http_response_code(403);
         echo 'Verificação não aconteceu';
     }
@@ -44,7 +63,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $raw  = file_get_contents('php://input');
     $data = json_decode($raw, true);
 
-    if (!$data || ($data['object'] ?? '') !== 'whatsapp_business_account') exit;
+    _wa_log('POST payload', $data ?? ['raw' => substr($raw, 0, 500)]);
+
+    if (!$data || ($data['object'] ?? '') !== 'whatsapp_business_account') {
+        _wa_log('POST ignorado — objeto inválido ou payload vazio');
+        exit;
+    }
 
     foreach ($data['entry'] ?? [] as $entry) {
         foreach ($entry['changes'] ?? [] as $change) {
