@@ -258,7 +258,10 @@ FLUXO DE PRIMEIRO CONTATO (execute nesta ordem):
    - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais).
 
 FLUXO DE AGENDAMENTO:
-- Identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver, senão a escolhida) → modalidade (respeite a regra da clínica se definida acima, senão pergunte ao paciente) → horário disponível → confirme todos os detalhes → chame criar_agendamento.
+- Identifique o paciente → tipo de atendimento → profissional → modalidade → horário → confirme → chame criar_agendamento.
+- Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
+- Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
+- Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
 
 FLUXO DE CANCELAMENTO:
 - Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
@@ -275,8 +278,15 @@ function _wa_ferramentas(): array {
     return [
         [
             'name'        => 'buscar_profissionais',
-            'description' => 'Retorna a lista de profissionais ativos da clínica com especialidades e modalidades de atendimento.',
-            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
+            'description' => 'Retorna profissionais ativos da clínica. Use os filtros para respeitar o público-alvo e gênero de atendimento cadastrados. Sempre filtre pelo público adequado ao paciente (adulto, adolescente, infantil, casal, familia) e pelo gênero do paciente quando disponível.',
+            'input_schema' => [
+                'type'       => 'object',
+                'properties' => [
+                    'publico'        => ['type' => 'string', 'enum' => ['adulto','adolescente','infantil','casal','familia'], 'description' => 'Filtra profissionais que atendem este público'],
+                    'genero_paciente'=> ['type' => 'string', 'enum' => ['masculino','feminino','nao_binario'], 'description' => 'Filtra profissionais que atendem o gênero do paciente'],
+                ],
+                'required' => [],
+            ],
         ],
         [
             'name'        => 'buscar_tipos_atendimento',
@@ -403,7 +413,7 @@ function _wa_executar_ferramenta(
             );
 
         case 'buscar_profissionais':
-            return _ft_buscar_profissionais($clinica_id, $pdo);
+            return _ft_buscar_profissionais($clinica_id, $pdo, $input['publico'] ?? null, $input['genero_paciente'] ?? null);
 
         case 'buscar_tipos_atendimento':
             return _ft_buscar_tipos($clinica_id, $pdo);
@@ -509,15 +519,30 @@ function _ft_vincular_convenio(int $paciente_id, int $convenio_id, ?string $nume
     }
 }
 
-function _ft_buscar_profissionais(int $clinica_id, PDO $pdo): array {
-    $stmt = $pdo->prepare(
-        'SELECT id, nome_exibicao, crp, especialidades,
-                atende_presencial, atende_online, publicos, generos_atendidos
-         FROM psicologas
-         WHERE clinica_id = ? AND ativo = 1
-         ORDER BY nome_exibicao'
-    );
-    $stmt->execute([$clinica_id]);
+function _ft_buscar_profissionais(int $clinica_id, PDO $pdo, ?string $publico = null, ?string $genero_paciente = null): array {
+    $where  = ['clinica_id = ?', 'ativo = 1'];
+    $params = [$clinica_id];
+
+    // Filtra profissionais que atendem o público informado
+    if ($publico) {
+        $where[]  = "JSON_CONTAINS(publicos, ?)";
+        $params[] = json_encode($publico);
+    }
+
+    // Filtra profissionais que atendem o gênero do paciente (ou que atendem 'todos')
+    if ($genero_paciente) {
+        $where[]  = "(JSON_CONTAINS(generos_atendidos, ?) OR JSON_CONTAINS(generos_atendidos, '\"todos\"'))";
+        $params[] = json_encode($genero_paciente);
+    }
+
+    $sql  = 'SELECT id, nome_exibicao, crp, especialidades, genero,
+                    atende_presencial, atende_online, publicos, generos_atendidos
+             FROM psicologas
+             WHERE ' . implode(' AND ', $where) . '
+             ORDER BY nome_exibicao';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
 
     $lista = [];
     foreach ($stmt->fetchAll() as $r) {
@@ -525,13 +550,19 @@ function _ft_buscar_profissionais(int $clinica_id, PDO $pdo): array {
             'id'                => (int)$r['id'],
             'nome'              => $r['nome_exibicao'],
             'crp'               => $r['crp'],
-            'especialidades'    => ($r['especialidades']    ?? null) ? json_decode($r['especialidades'],    true) : [],
+            'genero'            => $r['genero'],
+            'especialidades'    => $r['especialidades']    ? json_decode($r['especialidades'],    true) : [],
             'presencial'        => (bool)$r['atende_presencial'],
             'online'            => (bool)$r['atende_online'],
-            'publicos'          => ($r['publicos']           ?? null) ? json_decode($r['publicos'],           true) : [],
-            'generos_atendidos' => ($r['generos_atendidos']  ?? null) ? json_decode($r['generos_atendidos'],  true) : [],
+            'publicos'          => $r['publicos']           ? json_decode($r['publicos'],           true) : [],
+            'generos_atendidos' => $r['generos_atendidos']  ? json_decode($r['generos_atendidos'],  true) : [],
         ];
     }
+
+    if (empty($lista)) {
+        return ['profissionais' => [], 'mensagem' => 'Nenhuma profissional disponível para este perfil no momento.'];
+    }
+
     return ['profissionais' => $lista];
 }
 
@@ -606,7 +637,7 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     $ph   = implode(',', array_fill(0, count($variacoes), '?'));
     $stmt = $pdo->prepare(
-        "SELECT p.id, p.nome_registro, p.nome_social,
+        "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                 ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
          FROM pacientes p
          LEFT JOIN psicologas ps ON ps.id = p.psicologa_id
@@ -626,7 +657,8 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         'encontrado'  => true,
         'paciente_id' => (int)$pac['id'],
         'nome'        => $nome,
-        '_contexto'   => ['paciente_id' => (int)$pac['id']],
+        'genero'      => $pac['genero'] ?? null,
+        '_contexto'   => ['paciente_id' => (int)$pac['id'], 'genero_paciente' => $pac['genero'] ?? null],
     ];
 
     if ($pac['psicologa_id']) {
