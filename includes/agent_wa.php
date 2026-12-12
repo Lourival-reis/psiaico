@@ -757,6 +757,12 @@ function _ft_criar_agendamento(
 function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array {
     if (!$paciente_id) return ['erro' => 'paciente_id é obrigatório'];
 
+    // Usa data/hora do PHP (timezone já configurado em config.php) em vez de NOW() do MySQL
+    // que usa UTC e causaria sessões futuras aparecerem como passadas
+    $agora = date('Y-m-d H:i:s');
+
+    _wa_log_agent('buscar_sessoes', ['paciente_id' => $paciente_id, 'clinica_id' => $clinica_id, 'agora' => $agora]);
+
     $stmt = $pdo->prepare(
         "SELECT s.id, s.inicio, s.status, s.modalidade,
                 ps.nome_exibicao AS profissional, t.nome AS tipo
@@ -764,13 +770,15 @@ function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array 
          JOIN psicologas ps         ON ps.id = s.psicologa_id AND ps.clinica_id = ?
          JOIN tipos_atendimento t   ON t.id  = s.tipo_id
          WHERE s.paciente_id = ?
-           AND s.inicio >= NOW()
+           AND s.inicio >= ?
            AND s.status NOT IN ('cancelada_paciente','cancelada_clinica')
          ORDER BY s.inicio
          LIMIT 5"
     );
-    $stmt->execute([$clinica_id, $paciente_id]);
+    $stmt->execute([$clinica_id, $paciente_id, $agora]);
     $rows = $stmt->fetchAll();
+
+    _wa_log_agent('buscar_sessoes resultado', ['total' => count($rows)]);
 
     if (empty($rows)) {
         return ['sessoes' => [], 'mensagem' => 'Nenhuma sessão agendada.'];
