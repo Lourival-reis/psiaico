@@ -597,16 +597,37 @@ function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
 
 function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null): array {
     if (!$psicologa_id || !$tipo_id) {
+        _wa_log_agent('buscar_horarios ERRO', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id]);
         return ['erro' => 'psicologa_id e tipo_id são obrigatórios'];
     }
 
     $inicio = $data_inicio ?? date('Y-m-d');
-    // Se só data_inicio foi passada, busca apenas naquele dia
     $fim    = $data_fim ?? ($data_inicio ? $data_inicio : date('Y-m-d', strtotime('+14 days')));
-    $max    = $data_inicio ? 20 : 8; // dia específico: mostra mais opções
-    $slots  = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max);
+    $max    = $data_inicio ? 20 : 8;
+
+    _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim]);
+
+    $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max);
+
+    _wa_log_agent('buscar_horarios resultado', ['slots' => count($slots)]);
 
     if (empty($slots)) {
+        // Diagnóstico: verifica se a profissional tem disponibilidade cadastrada
+        $pdo  = db();
+        $disp = $pdo->prepare('SELECT COUNT(*) FROM disponibilidades WHERE psicologa_id = ?');
+        $disp->execute([$psicologa_id]);
+        $total_disp = (int)$disp->fetchColumn();
+
+        $tipo = $pdo->prepare('SELECT id, duracao_min FROM tipos_atendimento WHERE id = ? AND ativo = 1');
+        $tipo->execute([$tipo_id]);
+        $tipo_row = $tipo->fetch();
+
+        _wa_log_agent('buscar_horarios sem slots', [
+            'disponibilidades_cadastradas' => $total_disp,
+            'tipo_existe'                  => $tipo_row ? true : false,
+            'tipo_duracao'                 => $tipo_row['duracao_min'] ?? null,
+        ]);
+
         return [
             'horarios'  => [],
             'mensagem'  => 'Nenhum horário disponível nos próximos 14 dias para esta combinação.',
