@@ -6,7 +6,13 @@ require_once __DIR__ . '/../../includes/config.php';
 // ── Log de debug (desativar em produção quando não precisar) ──────────────────
 function _wa_log(string $msg, mixed $data = null): void {
     $logfile = __DIR__ . '/../../logs/webhook_wa.log';
-    $line    = '[' . date('Y-m-d H:i:s') . '] ' . $msg;
+
+    // Rotaciona se passar de 2MB
+    if (@filesize($logfile) > 2 * 1024 * 1024) {
+        @rename($logfile, $logfile . '.' . date('Ymd_His') . '.bak');
+    }
+
+    $line = '[' . date('Y-m-d H:i:s') . '] ' . $msg;
     if ($data !== null) {
         $line .= ' ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
@@ -52,7 +58,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     http_response_code(200);
     echo 'OK';
 
-    // Lê o payload após o flush
+    // Garante tempo suficiente para processar após fechar a conexão
+    @set_time_limit(120);
+    @ignore_user_abort(true);
+
     if (function_exists('fastcgi_finish_request')) {
         fastcgi_finish_request();
     } else {
