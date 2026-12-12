@@ -84,16 +84,7 @@ function _wa_claude_loop(
 
         // Uso de ferramentas
         if ($stop === 'tool_use') {
-            // Garante que `input` de cada tool_use seja objeto JSON ({}) e não array ([])
-            // PHP decodifica {} como [] e json_encode([]) vira [] — a API rejeita
-            $content = $resp['content'];
-            foreach ($content as &$bloco) {
-                if (($bloco['type'] ?? '') === 'tool_use' && is_array($bloco['input']) && empty($bloco['input'])) {
-                    $bloco['input'] = new stdClass();
-                }
-            }
-            unset($bloco);
-            $messages[] = ['role' => 'assistant', 'content' => $content];
+            $messages[] = ['role' => 'assistant', 'content' => $resp['content']];
             $resultados = [];
 
             foreach ($resp['content'] as $bloco) {
@@ -139,7 +130,41 @@ function _wa_claude_loop(
 
 // ── Chamada à API do Claude ───────────────────────────────────────────────────
 
+/**
+ * Garante que todo tool_use.input no array de mensagens é um objeto JSON ({})
+ * e nunca um array PHP vazio ([]) que json_encode converte em [].
+ * PHP decodifica {} como [] ao usar json_decode com assoc=true.
+ */
+function _wa_sanitizar_messages(array $messages): array {
+    foreach ($messages as &$msg) {
+        if (!isset($msg['content']) || !is_array($msg['content'])) continue;
+        foreach ($msg['content'] as &$bloco) {
+            if (($bloco['type'] ?? '') !== 'tool_use') continue;
+            if (!isset($bloco['input'])) {
+                $bloco['input'] = new stdClass();
+            } elseif (is_array($bloco['input'])) {
+                // array vazio [] → objeto vazio {}
+                // array associativo ['k'=>'v'] → permanece como associativo (json_encode já gera objeto)
+                if (empty($bloco['input'])) {
+                    $bloco['input'] = new stdClass();
+                }
+                // array com chaves numéricas sequenciais seria inválido para input de tool_use
+                // — converte para objeto para garantir
+                elseif (array_keys($bloco['input']) === range(0, count($bloco['input']) - 1)) {
+                    $bloco['input'] = (object)$bloco['input'];
+                }
+            }
+        }
+        unset($bloco);
+    }
+    unset($msg);
+    return $messages;
+}
+
 function _wa_chamar_claude(array $messages, string $system, array $ferramentas): ?array {
+    // Sanitiza TODOS os tool_use.input antes de enviar — PHP decodifica {} como []
+    $messages = _wa_sanitizar_messages($messages);
+
     $payload = [
         'model'      => CLAUDE_MODEL_WA,
         'max_tokens' => 1024,
