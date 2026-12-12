@@ -25,7 +25,7 @@ jobs:
           port:     21
           protocol: ftps
           security: loose
-          server-dir: public_html/psiaico/   # ← pasta destino no servidor FTP
+          server-dir: /psiaico/   # ← pasta destino no servidor FTP (já parte de public_html)
           local-dir: ./
           state-name: .psiaico-ftp-state.json
           exclude: |
