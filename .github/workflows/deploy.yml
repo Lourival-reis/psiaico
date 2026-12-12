@@ -25,9 +25,9 @@ jobs:
           port:     21
           protocol: ftps
           security: loose
-          server-dir: public_html/psiaico/   # ← FTP root = home dir, web root = public_html/
+          server-dir: psiaico/   # ← FTP conecta em public_html/, então só psiaico/ aqui
           local-dir: ./
-          dangerous-clean-slate: true
+          state-name: .ftp-state.json
           exclude: |
             **/.git*
             **/.git*/**
