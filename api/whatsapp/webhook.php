@@ -3,7 +3,13 @@
 
 // ── Log de debug — definido ANTES de qualquer require para capturar erros de boot
 function _wa_log(string $msg, mixed $data = null): void {
-    $logfile = __DIR__ . '/../../logs/webhook_wa.log';
+    $logdir  = __DIR__ . '/../../logs';
+    $logfile = $logdir . '/webhook_wa.log';
+
+    // Garante que o diretório existe
+    if (!is_dir($logdir)) {
+        @mkdir($logdir, 0755, true);
+    }
 
     // Rotaciona se passar de 2MB
     if (@filesize($logfile) > 2 * 1024 * 1024) {
