@@ -217,14 +217,14 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
     // Prompt personalizado da clínica (cadastrado na tela de configuração do WhatsApp)
     $prompt_clinica = trim(_config('wa_prompt_clinica', '', $clinica_id));
     $bloco_clinica  = $prompt_clinica
-        ? "\n\nINSTRUÇÕES ESPECÍFICAS DA CLÍNICA:\n{$prompt_clinica}"
+        ? "REGRAS DA CLÍNICA (prioridade máxima — seguir sempre, sobrepõem qualquer padrão abaixo):\n{$prompt_clinica}\n\n"
         : '';
 
     return <<<PROMPT
 Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
 
-DATA DE HOJE: {$hoje} ({$hoje_nome})
-Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.{$bloco_clinica}
+{$bloco_clinica}DATA DE HOJE: {$hoje} ({$hoje_nome})
+Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.
 
 Você atende pelo WhatsApp e pode ajudar com:
 - Agendamento, confirmação, reagendamento e cancelamento de sessões
@@ -258,7 +258,7 @@ FLUXO DE PRIMEIRO CONTATO (execute nesta ordem):
    - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais).
 
 FLUXO DE AGENDAMENTO:
-- Identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver, senão a escolhida) → modalidade → horário disponível → confirme todos os detalhes → chame criar_agendamento.
+- Identifique o paciente → tipo de atendimento → profissional (use a vinculada se houver, senão a escolhida) → modalidade (respeite a regra da clínica se definida acima, senão pergunte ao paciente) → horário disponível → confirme todos os detalhes → chame criar_agendamento.
 
 FLUXO DE CANCELAMENTO:
 - Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
