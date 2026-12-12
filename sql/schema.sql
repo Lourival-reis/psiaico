@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS abordagens (
 CREATE TABLE IF NOT EXISTS configuracoes (
     clinica_id INT UNSIGNED NOT NULL,
     chave      VARCHAR(100) NOT NULL,
-    valor      VARCHAR(500) NOT NULL,
+    valor      TEXT         NOT NULL,
     descricao  VARCHAR(255) NULL,
     PRIMARY KEY (clinica_id, chave),
     CONSTRAINT fk_cfg_cli FOREIGN KEY (clinica_id) REFERENCES clinicas(id)

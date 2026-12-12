@@ -84,7 +84,7 @@ Sempre se apresente pelo nome e pergunte como pode ajudar.
 Em caso de crise ou emergência, oriente imediatamente o CVV (188) e encerre o atendimento automático.
 Não forneça previsão de retorno para cancelamentos — informe que a equipe entrará em contato."
               style="resize:vertical;font-size:.88rem;"></textarea>
-    <div class="form-hint">Máximo recomendado: 1000 caracteres. Seja objetivo — menos é mais.</div>
+    <div class="form-hint">Sem limite fixo de tamanho. Seja objetivo — instruções claras e diretas funcionam melhor.</div>
   </div>
 </div>
 
