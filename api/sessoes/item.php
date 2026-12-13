@@ -18,8 +18,12 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-$stmt = $pdo->prepare('SELECT * FROM sessoes WHERE id = ?');
-$stmt->execute([$id]);
+$stmt = $pdo->prepare(
+    'SELECT s.* FROM sessoes s
+     JOIN pacientes p ON p.id = s.paciente_id AND p.clinica_id = ?
+     WHERE s.id = ?'
+);
+$stmt->execute([$clinica_id, $id]);
 $ses = $stmt->fetch();
 if (!$ses) json_error('Sessão não encontrada.', 404);
 
@@ -109,12 +113,15 @@ if ($method === 'PUT') {
     }
 
     if (!$campos) json_error('Nenhum campo para atualizar.', 400);
+    // clinica_id já verificado no fetch inicial via JOIN — atualiza apenas pelo id
     $params[] = $id;
 
     $pdo->prepare('UPDATE sessoes SET ' . implode(', ', $campos) . ' WHERE id = ?')
         ->execute($params);
 
-    $depois = $pdo->query("SELECT * FROM sessoes WHERE id = $id")->fetch();
+    $stmtD = $pdo->prepare('SELECT * FROM sessoes WHERE id = ?');
+    $stmtD->execute([$id]);
+    $depois = $stmtD->fetch();
     auditar((string)$payload['sub'], 'atualizar', 'sessoes', $id, $antes, $depois, $clinica_id);
     json_ok($depois);
 }
