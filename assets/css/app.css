@@ -424,7 +424,7 @@ textarea.form-control { resize: vertical; min-height: 90px; }
   border-bottom: 1px solid var(--border);
 }
 .modal-title { font-size: 1rem; font-weight: 700; color: var(--secondary); }
-.modal-body  { padding: 20px 24px; }
+.modal-body  { padding: 20px 24px; overflow-y: auto; max-height: 65vh; }
 .modal-footer {
   padding: 16px 24px;
   border-top: 1px solid var(--border);

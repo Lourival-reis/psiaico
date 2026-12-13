@@ -361,15 +361,19 @@ async function verSessao(id) {
     </div>
 
     ${(() => {
-      const origemLabel = s.origem === 'whatsapp' ? 'WhatsApp' : s.origem === 'painel' ? 'Painel' : (s.origem || '—');
-      const criadoPor   = s.criado_por || '—';
+      const viaWa      = s.origem === 'whatsapp';
+      const origemLabel = viaWa ? 'WhatsApp' : s.origem === 'painel' ? 'Painel' : (s.origem || '—');
+      const criadoPor   = s.criado_por === 'agente_whatsapp' ? 'Agente WhatsApp'
+                        : s.criado_por ? s.criado_por : '—';
+      const fone        = s.paciente?.telefone_whatsapp
+                        ? `+${s.paciente.cod_pais||'55'} ${s.paciente.telefone_whatsapp}` : '';
       const criadoEm    = s.criado_em
         ? new Date(s.criado_em).toLocaleString('pt-BR', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'})
         : '—';
       return `<div style="margin-top:.8rem;padding:.7rem;background:var(--bg-muted,#f8f9fa);border-radius:6px;font-size:.8rem;color:var(--text-muted);">
         <div style="font-weight:600;margin-bottom:.35rem;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;">Registro de agendamento</div>
-        <div style="display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;">
-          <span>Via</span><span style="color:var(--text);">${origemLabel}</span>
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;align-items:start;">
+          <span>Via</span><span style="color:var(--text);">${origemLabel}${viaWa && fone ? ` — ${fone}` : ''}</span>
           <span>Por</span><span style="color:var(--text);">${criadoPor}</span>
           <span>Em</span><span style="color:var(--text);">${criadoEm}</span>
         </div>
