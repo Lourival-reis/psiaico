@@ -56,7 +56,10 @@ function _wa_claude_loop(
     $contexto_atual = $contexto;
     $paciente_id    = $contexto['paciente_id'] ?? null;
 
-    for ($rodada = 0; $rodada < 6; $rodada++) {
+    // Rastreia sessao_id realmente gravado neste loop para detectar alucinação
+    $sessao_id_gravado = null;
+
+    for ($rodada = 0; $rodada < 8; $rodada++) {
         $resp = _wa_chamar_claude($messages, $system, $ferramentas);
 
         if (!$resp) {
@@ -75,8 +78,24 @@ function _wa_claude_loop(
             foreach (($resp['content'] ?? []) as $bloco) {
                 if (($bloco['type'] ?? '') === 'text') $texto .= $bloco['text'];
             }
+            $texto = trim($texto) ?: 'Como posso ajudar?';
+
+            // Salvaguarda: detecta confirmação de agendamento sem chamada real à ferramenta
+            $parece_confirmar = preg_match(
+                '/agend(ei|ado|amento)|código\s*(da\s*sess|#)|sess[aã]o\s*(agend|confirm|criada|#\d)/ui',
+                $texto
+            );
+            if ($parece_confirmar && $sessao_id_gravado === null) {
+                _wa_log_agent('ALERTA: agente tentou confirmar agendamento sem criar_agendamento', ['texto' => substr($texto, 0, 200)]);
+                // Injeta correção e força nova rodada
+                $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
+                $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você confirmou um agendamento mas não chamou a ferramenta criar_agendamento. Nenhuma sessão foi gravada no banco de dados. Chame criar_agendamento agora com os dados corretos antes de responder ao paciente.'];
+                continue;
+            }
+
+            _wa_log_agent('loop fim', ['rodada' => $rodada, 'sessao_id_gravado' => $sessao_id_gravado]);
             return [
-                'texto'       => trim($texto) ?: 'Como posso ajudar?',
+                'texto'       => $texto,
                 'contexto'    => $contexto_atual,
                 'paciente_id' => $paciente_id,
             ];
@@ -97,6 +116,12 @@ function _wa_claude_loop(
                     $pdo,
                     $contexto_atual
                 );
+
+                // Captura sessao_id realmente gravado
+                if ($bloco['name'] === 'criar_agendamento' && !empty($resultado['sessao_id'])) {
+                    $sessao_id_gravado = (int)$resultado['sessao_id'];
+                    _wa_log_agent('criar_agendamento OK — sessao_id gravado', ['sessao_id' => $sessao_id_gravado]);
+                }
 
                 // Propaga atualizações de contexto vindas da ferramenta
                 if (isset($resultado['_contexto'])) {
