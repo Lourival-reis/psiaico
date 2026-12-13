@@ -293,6 +293,7 @@ FLUXO DE AGENDAMENTO:
 - Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
 - Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
+- Se não houver horários disponíveis e a clínica tiver apenas UMA profissional ativa, NÃO ofereça outras profissionais — informe que não há horários disponíveis no momento e sugira que a equipe entrará em contato para agendar.
 
 FLUXO DE CANCELAMENTO:
 - Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
@@ -647,15 +648,28 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
         $tipo->execute([$tipo_id]);
         $tipo_row = $tipo->fetch();
 
+        // Conta quantas profissionais ativas existem na clínica desta profissional
+        $psi_row = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
+        $psi_row->execute([$psicologa_id]);
+        $psi = $psi_row->fetch();
+        $total_profissionais = 0;
+        if ($psi) {
+            $cnt = $pdo->prepare('SELECT COUNT(*) FROM psicologas WHERE clinica_id = ? AND ativo = 1');
+            $cnt->execute([$psi['clinica_id']]);
+            $total_profissionais = (int)$cnt->fetchColumn();
+        }
+
         _wa_log_agent('buscar_horarios sem slots', [
             'disponibilidades_cadastradas' => $total_disp,
             'tipo_existe'                  => $tipo_row ? true : false,
             'tipo_duracao'                 => $tipo_row['duracao_min'] ?? null,
+            'total_profissionais_ativas'   => $total_profissionais,
         ]);
 
         return [
-            'horarios'  => [],
-            'mensagem'  => 'Nenhum horário disponível nos próximos 14 dias para esta combinação.',
+            'horarios'             => [],
+            'total_profissionais'  => $total_profissionais,
+            'mensagem'             => 'Nenhum horário disponível nos próximos 14 dias para esta combinação.',
         ];
     }
 
