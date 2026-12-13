@@ -51,17 +51,18 @@ if ($method === 'POST') {
 
     $stmt = $pdo->prepare(
         'INSERT INTO pacientes
-            (clinica_id, nome_registro, nome_social, apelido, telefone_whatsapp, email,
+            (clinica_id, nome_registro, nome_social, apelido, cod_pais, telefone_whatsapp, email,
              data_nascimento, genero, cpf, psicologa_id, responsavel_nome, responsavel_telefone,
              cidade, uf, consentimento_lgpd_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
     );
     $stmt->execute([
         $clinica_id,
         trim($b['nome_registro']),
         $b['nome_social']           ?? null,
         $b['apelido']               ?? null,
-        fone_normalizar($b['telefone_whatsapp']),
+        preg_replace('/\D/', '', $b['cod_pais'] ?? '55') ?: '55',
+        preg_replace('/\D/', '', $b['telefone_whatsapp']),
         $b['email']                 ?? null,
         $b['data_nascimento']       ?? null,
         $b['genero']                ?? null,

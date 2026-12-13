@@ -49,7 +49,7 @@ if ($method === 'PUT') {
     $pode_editar_registro = in_array($perfil, ['admin', 'financeiro'], true);
 
     $permitidos_todos = [
-        'nome_social', 'apelido', 'telefone_whatsapp', 'email',
+        'nome_social', 'apelido', 'cod_pais', 'telefone_whatsapp', 'email',
         'data_nascimento', 'genero', 'psicologa_id', 'responsavel_nome', 'responsavel_telefone',
         'elegivel_social', 'ativo', 'cidade', 'uf'
     ];
@@ -61,7 +61,9 @@ if ($method === 'PUT') {
             if (in_array($c, ['elegivel_social', 'ativo'])) {
                 $params[] = (int)(bool)$b[$c];
             } elseif ($c === 'telefone_whatsapp') {
-                $params[] = $b[$c] === '' ? null : fone_normalizar($b[$c]);
+                $params[] = $b[$c] === '' ? null : preg_replace('/\D/', '', $b[$c]);
+            } elseif ($c === 'cod_pais') {
+                $params[] = $b[$c] === '' ? '55' : preg_replace('/\D/', '', $b[$c]);
             } else {
                 $params[] = $b[$c] === '' ? null : $b[$c];
             }

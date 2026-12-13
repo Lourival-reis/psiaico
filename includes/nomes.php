@@ -91,6 +91,7 @@ function paciente_para_painel(array $paciente, string $perfil): array {
         'nome_exibicao'        => nome_exibicao($paciente),
         'nome_tratamento'      => nome_tratamento($paciente),
         'apelido'              => $paciente['apelido'],
+        'cod_pais'             => $paciente['cod_pais'] ?? '55',
         'telefone_whatsapp'    => $paciente['telefone_whatsapp'],
         'email'                => $paciente['email'],
         'data_nascimento'      => $paciente['data_nascimento'],

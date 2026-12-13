@@ -692,11 +692,12 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 }
 
 function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array {
-    // Normaliza para formato internacional (5531999582423)
-    // O banco agora também armazena normalizado — busca direta, sem variações
-    $tel_norm = fone_normalizar($telefone);
+    // WhatsApp envia número completo com código do país (ex: 553199582423)
+    // Banco armazena cod_pais ('55') e telefone_whatsapp ('3199582423') separados
+    // Busca: CONCAT(cod_pais, telefone_sem_formatacao) = numero_whatsapp
+    $tel = preg_replace('/\D/', '', $telefone);
 
-    _wa_log_agent('buscar_paciente', ['tel_normalizado' => $tel_norm]);
+    _wa_log_agent('buscar_paciente', ['tel' => $tel]);
 
     $stmt = $pdo->prepare(
         "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
@@ -704,10 +705,10 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
          FROM pacientes p
          LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
          WHERE p.clinica_id = ? AND p.ativo = 1
-           AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') = ?
+           AND CONCAT(COALESCE(p.cod_pais,'55'), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
          LIMIT 1"
     );
-    $stmt->execute([$clinica_id, $tel_norm]);
+    $stmt->execute([$clinica_id, $tel]);
     $pac = $stmt->fetch();
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
@@ -751,14 +752,23 @@ function _ft_registrar_paciente(
     }
 
     try {
+        // Armazena cod_pais e telefone separados
+        // WhatsApp envia com 55 na frente — remove os 2 primeiros dígitos se for '55'
+        $tel_limpo = preg_replace('/\D/', '', $telefone);
+        $cod_pais  = '55';
+        if (strlen($tel_limpo) >= 12 && substr($tel_limpo, 0, 2) === '55') {
+            $tel_limpo = substr($tel_limpo, 2);
+        }
+
         $pdo->prepare(
             'INSERT INTO pacientes
-                (clinica_id, nome_registro, telefone_whatsapp, email, consentimento_lgpd_em)
-             VALUES (?, ?, ?, ?, NOW())'
+                (clinica_id, nome_registro, cod_pais, telefone_whatsapp, email, consentimento_lgpd_em)
+             VALUES (?, ?, ?, ?, ?, NOW())'
         )->execute([
             $clinica_id,
             trim($nome),
-            fone_normalizar($telefone),
+            $cod_pais,
+            $tel_limpo,
             $email ?: null,
         ]);
         $id = (int)$pdo->lastInsertId();

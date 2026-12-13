@@ -67,10 +67,14 @@ include __DIR__ . '/../components/layout.php';
             <input type="text" class="form-control" id="pac-apelido">
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div style="display:grid;grid-template-columns:80px 1fr 1fr;gap:1rem;">
+          <div class="form-group">
+            <label class="form-label">País</label>
+            <input type="text" class="form-control" id="pac-cod_pais" value="55" maxlength="5" placeholder="55">
+          </div>
           <div class="form-group">
             <label class="form-label">WhatsApp *</label>
-            <input type="text" class="form-control" id="pac-telefone_whatsapp" required>
+            <input type="text" class="form-control" id="pac-telefone_whatsapp" required placeholder="DDD + número">
             <span class="form-error" id="error-telefone_whatsapp"></span>
           </div>
           <div class="form-group">
@@ -205,6 +209,7 @@ async function editarPac(id) {
   document.getElementById('pac-nome_registro').value     = p.nome_registro || '';
   document.getElementById('pac-nome_social').value       = p.nome_social || '';
   document.getElementById('pac-apelido').value           = p.nome_tratamento && p.nome_tratamento !== p.nome_exibicao.split(' ')[0] ? p.nome_tratamento : '';
+  document.getElementById('pac-cod_pais').value          = p.cod_pais || '55';
   document.getElementById('pac-telefone_whatsapp').value = p.telefone_whatsapp || '';
   document.getElementById('pac-email').value             = p.email || '';
   document.getElementById('pac-data_nascimento').value   = p.data_nascimento || '';
@@ -274,6 +279,7 @@ document.getElementById('form-pac').addEventListener('submit', async (e) => {
     nome_registro:       document.getElementById('pac-nome_registro').value,
     nome_social:         document.getElementById('pac-nome_social').value || null,
     apelido:             document.getElementById('pac-apelido').value || null,
+    cod_pais:            document.getElementById('pac-cod_pais').value || '55',
     telefone_whatsapp:   document.getElementById('pac-telefone_whatsapp').value,
     email:               document.getElementById('pac-email').value || null,
     data_nascimento:     document.getElementById('pac-data_nascimento').value || null,
