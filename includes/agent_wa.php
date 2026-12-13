@@ -694,12 +694,29 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array {
     $tel = preg_replace('/\D/', '', $telefone);
 
-    // Tenta variações: com código de país, sem, sem DDD
-    $variacoes = array_unique(array_filter([
-        $tel,
-        strlen($tel) > 11 ? substr($tel, -11) : null,
-        strlen($tel) > 10 ? substr($tel, -10) : null,
-    ]));
+    // Gera variações do número para cobrir diferentes formatos de armazenamento.
+    // WhatsApp envia sempre com código do país: 55 + DDD + número
+    // Banco pode ter: com 55, sem 55, com 9 após DDD, sem 9 após DDD
+    $variacoes = [$tel];
+
+    $sem_pais = $tel;
+    if (strlen($tel) >= 12 && substr($tel, 0, 2) === '55') {
+        $sem_pais = substr($tel, 2); // remove 55
+        $variacoes[] = $sem_pais;
+    }
+
+    // sem_pais com 10 dígitos (DDD + 8): adiciona variação com 9 (DDD + 9 + 8)
+    if (strlen($sem_pais) === 10) {
+        $variacoes[] = substr($sem_pais, 0, 2) . '9' . substr($sem_pais, 2);
+    }
+    // sem_pais com 11 dígitos (DDD + 9 + 8): adiciona variação sem 9 (DDD + 8)
+    elseif (strlen($sem_pais) === 11 && substr($sem_pais, 2, 1) === '9') {
+        $variacoes[] = substr($sem_pais, 0, 2) . substr($sem_pais, 3);
+    }
+
+    $variacoes = array_values(array_unique(array_filter($variacoes)));
+
+    _wa_log_agent('buscar_paciente variacoes', ['original' => $tel, 'variacoes' => $variacoes]);
 
     $ph   = implode(',', array_fill(0, count($variacoes), '?'));
     $stmt = $pdo->prepare(
@@ -711,8 +728,9 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
            AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
          LIMIT 1"
     );
-    $stmt->execute(array_merge([$clinica_id], array_values($variacoes)));
+    $stmt->execute(array_merge([$clinica_id], $variacoes));
     $pac = $stmt->fetch();
+    _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
     if (!$pac) {
         return ['encontrado' => false, 'mensagem' => 'Paciente não cadastrado.'];
