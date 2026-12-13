@@ -315,12 +315,24 @@ IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
    - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais com o perfil do paciente).
 
 FLUXO DE AGENDAMENTO:
-- Identifique o paciente (buscar_paciente_por_telefone) → se novo, registre (registrar_paciente) → horário → confirme com o paciente → chame criar_agendamento → informe o sessao_id na confirmação.
-- A confirmação ao paciente DEVE mencionar o código da sessão retornado por criar_agendamento (ex: "Agendado! Código da sessão: #42").
+- Identifique o paciente (buscar_paciente_por_telefone) → se novo, registre (registrar_paciente) → busque horários → confirme com o paciente → chame criar_agendamento → informe o paciente com os dados retornados pela ferramenta.
+- O campo "inicio" enviado para criar_agendamento deve ser EXATAMENTE o valor do campo "inicio" retornado por buscar_horarios_disponiveis — nunca recalcule nem altere.
+- Nunca reutilize tipo_id, psicologa_id ou paciente_id armazenados em mensagens anteriores — sempre use os valores obtidos pelas ferramentas na mesma interação.
 - Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
 - Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
 - Se não houver horários disponíveis e a clínica tiver apenas UMA profissional ativa, NÃO ofereça outras profissionais — informe que não há horários disponíveis no momento e sugira que a equipe entrará em contato para agendar.
+
+CONFIRMAÇÃO DE AGENDAMENTO (regra obrigatória):
+- Só envie confirmação ao paciente após criar_agendamento retornar um sessao_id válido.
+- Use EXCLUSIVAMENTE os campos retornados pela ferramenta na mensagem de confirmação:
+  - Data/hora: campo "exibicao" (nunca recalcule)
+  - Profissional: campo "psicologa_nome"
+  - Tipo: campo "tipo_nome"
+  - Modalidade: campo "modalidade"
+  - Código: campo "sessao_id" (ex: "Código da sessão: #42")
+- Se "aguarda_confirmacao" for true, informe que o agendamento aguarda confirmação da clínica.
+- Nunca confirme dados que não estejam no retorno da ferramenta.
 
 FLUXO SIMPLIFICADO PARA PACIENTE JÁ CADASTRADO COM PROFISSIONAL VINCULADA:
 - NÃO pergunte tipo de atendimento, modalidade ou se é sessão avulsa.
@@ -905,18 +917,39 @@ function _ft_criar_agendamento(
         ]);
         $sessao_id = (int)$pdo->lastInsertId();
 
+        // Lê do banco o que foi realmente gravado — confirma tipo e profissional salvos
+        $stmtSes = $pdo->prepare(
+            'SELECT s.inicio, s.fim, s.modalidade, s.status,
+                    t.nome AS tipo_nome,
+                    ps.nome_exibicao AS psicologa_nome
+             FROM sessoes s
+             JOIN tipos_atendimento t ON t.id = s.tipo_id
+             JOIN psicologas ps       ON ps.id = s.psicologa_id
+             WHERE s.id = ?'
+        );
+        $stmtSes->execute([$sessao_id]);
+        $ses_salva = $stmtSes->fetch();
+
+        if (!$ses_salva) {
+            return ['erro' => 'Agendamento criado mas não foi possível confirmar os dados. Entre em contato com a clínica.'];
+        }
+
+        $dt_salva = new DateTime($ses_salva['inicio']);
         $dias  = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
         $meses = ['','janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 
         return [
             'sucesso'              => true,
             'sessao_id'            => $sessao_id,
-            'status'               => $status,
-            'exibicao'             => $dias[(int)$inicio_dt->format('w')] . ', '
-                                    . $inicio_dt->format('d') . ' de '
-                                    . $meses[(int)$inicio_dt->format('m')]
-                                    . ' às ' . $inicio_dt->format('H:i'),
-            'aguarda_confirmacao'  => $status === 'pendente_aprovacao',
+            'status'               => $ses_salva['status'],
+            'tipo_nome'            => $ses_salva['tipo_nome'],
+            'psicologa_nome'       => $ses_salva['psicologa_nome'],
+            'modalidade'           => $ses_salva['modalidade'],
+            'exibicao'             => $dias[(int)$dt_salva->format('w')] . ', '
+                                    . $dt_salva->format('d') . ' de '
+                                    . $meses[(int)$dt_salva->format('m')]
+                                    . ' às ' . $dt_salva->format('H:i'),
+            'aguarda_confirmacao'  => $ses_salva['status'] === 'pendente_aprovacao',
         ];
     } catch (Throwable $e) {
         error_log('[WA] Erro ao criar agendamento: ' . $e->getMessage());
