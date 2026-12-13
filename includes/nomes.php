@@ -38,22 +38,28 @@ function nome_documento(array $paciente): string {
  *   "553199582423"  → "553199582423"   (já normalizado)
  *   "(31) 9 9958-2423" → "5531999582423"
  */
-function fone_normalizar(string $fone): string {
-    $n = preg_replace('/\D/', '', $fone); // só dígitos
+function fone_normalizar(string $fone, string $cod_pais = '55', string $ddd_padrao = ''): string {
+    $n = preg_replace('/\D/', '', $fone);
     if ($n === '') return '';
 
-    // Já tem código de país (começa com 55 e tem >= 12 dígitos)
-    if (strlen($n) >= 12 && substr($n, 0, 2) === '55') {
-        return $n;
+    $len_cp = strlen($cod_pais);
+
+    // Remove código do país se presente
+    if (strlen($n) > $len_cp + 8 && substr($n, 0, $len_cp) === $cod_pais) {
+        $n = substr($n, $len_cp);
     }
 
-    // Número nacional: 10 ou 11 dígitos (DDD + 8 ou 9 dígitos)
-    if (strlen($n) >= 10 && strlen($n) <= 11) {
-        return '55' . $n;
+    // Sem DDD (8 dígitos): acrescenta DDD padrão
+    if ($ddd_padrao && strlen($n) === 8) {
+        $n = $ddd_padrao . $n;
     }
 
-    // Qualquer outro formato: retorna só dígitos (melhor esforço)
-    return $n;
+    // DDD(2) + número(8) = 10 dígitos → insere 9 após DDD → 11 dígitos
+    if (strlen($n) === 10) {
+        $n = substr($n, 0, 2) . '9' . substr($n, 2);
+    }
+
+    return $n; // retorna sem código do país — armazena separado
 }
 
 /**

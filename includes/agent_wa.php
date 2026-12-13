@@ -778,36 +778,59 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
     return ['horarios' => $formatados];
 }
 
+/**
+ * Normaliza número de telefone brasileiro:
+ * 1. Remove código do país (cod_pais_padrao, default '55')
+ * 2. Se sem DDD (8 dígitos) e ddd_padrao configurado: acrescenta DDD
+ * 3. Se DDD + 8 dígitos (10 total): insere '9' após o DDD → 11 dígitos
+ *    Ex: 3199582423 → 31999582423
+ * Retorna o número SEM código do país, pronto para armazenar/comparar.
+ */
+function _wa_normalizar_fone(string $telefone, string $cod_pais = '55', string $ddd_padrao = ''): string {
+    $n = preg_replace('/\D/', '', $telefone);
+
+    // Remove código do país se presente
+    $len_cp = strlen($cod_pais);
+    if (strlen($n) > $len_cp + 8 && substr($n, 0, $len_cp) === $cod_pais) {
+        $n = substr($n, $len_cp);
+    }
+
+    // Sem DDD (8 dígitos): acrescenta DDD padrão
+    if ($ddd_padrao && strlen($n) === 8) {
+        $n = $ddd_padrao . $n;
+    }
+
+    // DDD(2) + número(8) = 10 dígitos → insere 9 após DDD → 11 dígitos
+    if (strlen($n) === 10) {
+        $n = substr($n, 0, 2) . '9' . substr($n, 2);
+    }
+
+    return $n;
+}
+
 function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array {
-    // WhatsApp envia número completo com código do país (ex: 553199582423)
-    // Banco armazena cod_pais ('55') e telefone_whatsapp ('3199582423') separados
-    // Busca: CONCAT(cod_pais, telefone_sem_formatacao) = numero_whatsapp
-    $tel = preg_replace('/\D/', '', $telefone);
+    $cfg_fone = clinica_config($clinica_id,
+        ['fone_cod_pais_padrao', 'fone_ddd_padrao'],
+        ['fone_cod_pais_padrao' => '55', 'fone_ddd_padrao' => '']
+    );
+    $cod_pais   = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
+    $ddd_padrao = $cfg_fone['fone_ddd_padrao'] ?: '';
 
-    _wa_log_agent('buscar_paciente', ['tel' => $tel]);
+    // Número normalizado (sem cod_pais, 11 dígitos se celular BR)
+    $tel_norm = _wa_normalizar_fone($telefone, $cod_pais, $ddd_padrao);
+    // Variação sem o 9 extra (para encontrar cadastros antigos com 10 dígitos)
+    $tel_sem9 = (strlen($tel_norm) === 11 && $tel_norm[2] === '9')
+        ? substr($tel_norm, 0, 2) . substr($tel_norm, 3)   // remove o 9 após DDD
+        : null;
 
-    // Tenta busca com cod_pais (após migration_v6). Se a coluna não existir ainda,
-    // usa fallback com REGEXP_REPLACE no número completo + variações sem código do país.
+    $tel_completo = $cod_pais . $tel_norm; // com código do país para comparação
+
+    _wa_log_agent('buscar_paciente', ['tel_norm' => $tel_norm, 'tel_completo' => $tel_completo]);
+
+    // Busca pelo número normalizado E pela variação sem o 9 (retrocompatibilidade)
     try {
-        $stmt = $pdo->prepare(
-            "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
-             FROM pacientes p
-             LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
-             WHERE p.clinica_id = ? AND p.ativo = 1
-               AND CONCAT(COALESCE(p.cod_pais,'55'), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
-             LIMIT 1"
-        );
-        $stmt->execute([$clinica_id, $tel]);
-        $pac = $stmt->fetch();
-    } catch (Throwable $e) {
-        // Coluna cod_pais ainda não existe — fallback: variações do número
-        _wa_log_agent('buscar_paciente fallback (sem cod_pais)', ['erro' => $e->getMessage()]);
-        $variacoes = array_values(array_unique(array_filter([
-            $tel,
-            strlen($tel) >= 12 && substr($tel,0,2)==='55' ? substr($tel,2) : null,
-        ])));
-        $ph   = implode(',', array_fill(0, count($variacoes), '?'));
+        $variacoes = array_values(array_unique(array_filter([$tel_norm, $tel_sem9])));
+        $ph = implode(',', array_fill(0, count($variacoes), '?'));
         $stmt = $pdo->prepare(
             "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                     ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
@@ -819,6 +842,24 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         );
         $stmt->execute(array_merge([$clinica_id], $variacoes));
         $pac = $stmt->fetch();
+
+        // Fallback: tenta com CONCAT(cod_pais, telefone) = numero completo
+        if (!$pac) {
+            $stmt2 = $pdo->prepare(
+                "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
+                        ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+                 FROM pacientes p
+                 LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
+                 WHERE p.clinica_id = ? AND p.ativo = 1
+                   AND CONCAT(COALESCE(p.cod_pais,?), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
+                 LIMIT 1"
+            );
+            $stmt2->execute([$clinica_id, $cod_pais, $tel_completo]);
+            $pac = $stmt2->fetch();
+        }
+    } catch (Throwable $e) {
+        _wa_log_agent('buscar_paciente erro', ['erro' => $e->getMessage()]);
+        $pac = false;
     }
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
@@ -863,26 +904,14 @@ function _ft_registrar_paciente(
     }
 
     try {
-        // Armazena cod_pais e telefone separados
-        // WhatsApp envia com código do país na frente (ex: 553199582423)
-        $cfg_fone = clinica_config($clinica_id,
+        // Normaliza o telefone: remove cod_pais, corrige DDD ausente e insere o 9 se necessário
+        $cfg_fone     = clinica_config($clinica_id,
             ['fone_cod_pais_padrao', 'fone_ddd_padrao'],
             ['fone_cod_pais_padrao' => '55', 'fone_ddd_padrao' => '']
         );
-        $cod_pais_pad = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
+        $cod_pais     = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
         $ddd_padrao   = $cfg_fone['fone_ddd_padrao'] ?: '';
-
-        $tel_limpo = preg_replace('/\D/', '', $telefone);
-        $cod_pais  = $cod_pais_pad;
-
-        // Remove código do país se já estiver no início
-        if (strlen($tel_limpo) >= 12 && substr($tel_limpo, 0, strlen($cod_pais_pad)) === $cod_pais_pad) {
-            $tel_limpo = substr($tel_limpo, strlen($cod_pais_pad));
-        }
-        // Se ainda estiver sem DDD (8 dígitos), acrescenta DDD padrão da clínica
-        if ($ddd_padrao && strlen($tel_limpo) === 8) {
-            $tel_limpo = $ddd_padrao . $tel_limpo;
-        }
+        $tel_limpo    = _wa_normalizar_fone($telefone, $cod_pais, $ddd_padrao);
 
         // Tenta com cod_pais; se coluna não existir ainda, usa fallback sem ela
         try {
