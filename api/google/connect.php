@@ -41,13 +41,36 @@ if ($method === 'DELETE') {
 }
 
 // ── GET — iniciar OAuth2 ───────────────────────────────────────────────────
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-
 if ($method === 'OPTIONS') { http_response_code(204); exit; }
 
-$payload    = auth_required();
-auth_role('admin');
+// Browser navega direto (sem Authorization header): aceita token via ?t=
+$base_redirect = (defined('APP_BASE') ? APP_BASE : '/psiaico') . '/pages/clinica.php';
+
+$jwt_token = null;
+// 1. Header padrão
+$header_auth = $_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+if (!$header_auth && function_exists('apache_request_headers')) {
+    $h = apache_request_headers();
+    $header_auth = $h['Authorization'] ?? '';
+}
+if (preg_match('/^Bearer\s+(.+)$/i', $header_auth, $m)) {
+    $jwt_token = $m[1];
+}
+// 2. Query param fallback (usado no redirect do browser)
+if (!$jwt_token && !empty($_GET['t'])) {
+    $jwt_token = $_GET['t'];
+}
+
+require_once __DIR__ . '/../../includes/jwt.php';
+$payload = $jwt_token ? jwt_decode($jwt_token) : null;
+if (!$payload) {
+    header('Location: ' . $base_redirect . '?google_error=auth_required');
+    exit;
+}
+if (!in_array($payload['perfil'], ['admin', 'superadmin'], true)) {
+    header('Location: ' . $base_redirect . '?google_error=acesso_negado');
+    exit;
+}
 $clinica_id = clinica_id($payload);
 
 $cfg = google_config($clinica_id);

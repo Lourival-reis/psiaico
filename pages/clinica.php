@@ -180,8 +180,8 @@ async function salvarGoogle() {
 }
 
 function conectarGoogle() {
-  // Redireciona para o endpoint que inicia o OAuth2
-  window.location.href = (window.APP_BASE || '') + '/api/google/connect.php';
+  const token = Auth.token || '';
+  window.location.href = (window.APP_BASE || '') + '/api/google/connect.php?t=' + encodeURIComponent(token);
 }
 
 async function desconectarGoogle() {
