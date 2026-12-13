@@ -35,10 +35,20 @@ echo "Gravável      : " . (is_writable($logdir)   ? "[OK] gravável"  : "[ERRO]
 echo "Arquivo log   : " . (file_exists($logfile)  ? "[OK] existe (" . round(filesize($logfile)/1024, 1) . " KB)" : "[INFO] ainda não criado") . "\n";
 
 if (file_exists($logfile)) {
-    echo "\n--- ÚLTIMAS 20 LINHAS DO LOG ---\n";
-    $lines = file($logfile);
-    $ultimas = array_slice($lines, -20);
-    echo implode('', $ultimas);
+    $lines   = file($logfile);
+    $total   = count($lines);
+    echo "Total de linhas: {$total}\n";
+
+    // Últimas 10 linhas com mensagem real (exclui notificações de status puras)
+    echo "\n--- ÚLTIMAS ENTRADAS RELEVANTES (exclui status sent/delivered/read) ---\n";
+    $relevantes = array_filter($lines, function($l) {
+        if (strpos($l, '"status":"sent"')      !== false) return false;
+        if (strpos($l, '"status":"delivered"') !== false) return false;
+        if (strpos($l, '"status":"read"')      !== false) return false;
+        return true;
+    });
+    $relevantes = array_slice(array_values($relevantes), -30);
+    echo implode('', $relevantes);
 }
 
 if (!$config_ok) { die("\nConfig falhou — não é possível verificar DB.\n"); }
