@@ -295,6 +295,14 @@ FLUXO DE AGENDAMENTO:
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
 - Se não houver horários disponíveis e a clínica tiver apenas UMA profissional ativa, NÃO ofereça outras profissionais — informe que não há horários disponíveis no momento e sugira que a equipe entrará em contato para agendar.
 
+FLUXO SIMPLIFICADO PARA PACIENTE JÁ CADASTRADO COM PROFISSIONAL VINCULADA:
+- NÃO pergunte tipo de atendimento, modalidade ou se é sessão avulsa.
+- Chame buscar_tipos_atendimento para obter os tipos disponíveis:
+  - Se houver apenas 1 tipo ativo: use-o diretamente.
+  - Se houver mais de 1: pergunte apenas qual tipo o paciente deseja.
+- Use modalidade 'online' se a profissional só atende online; 'presencial' se só presencial; pergunte apenas se atender ambas.
+- Vá direto para buscar_horarios_disponiveis e apresente os horários disponíveis.
+
 FLUXO DE CANCELAMENTO:
 - Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
 
@@ -699,17 +707,40 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     _wa_log_agent('buscar_paciente', ['tel' => $tel]);
 
-    $stmt = $pdo->prepare(
-        "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
-         FROM pacientes p
-         LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
-         WHERE p.clinica_id = ? AND p.ativo = 1
-           AND CONCAT(COALESCE(p.cod_pais,'55'), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
-         LIMIT 1"
-    );
-    $stmt->execute([$clinica_id, $tel]);
-    $pac = $stmt->fetch();
+    // Tenta busca com cod_pais (após migration_v6). Se a coluna não existir ainda,
+    // usa fallback com REGEXP_REPLACE no número completo + variações sem código do país.
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
+                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+             FROM pacientes p
+             LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
+             WHERE p.clinica_id = ? AND p.ativo = 1
+               AND CONCAT(COALESCE(p.cod_pais,'55'), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
+             LIMIT 1"
+        );
+        $stmt->execute([$clinica_id, $tel]);
+        $pac = $stmt->fetch();
+    } catch (Throwable $e) {
+        // Coluna cod_pais ainda não existe — fallback: variações do número
+        _wa_log_agent('buscar_paciente fallback (sem cod_pais)', ['erro' => $e->getMessage()]);
+        $variacoes = array_values(array_unique(array_filter([
+            $tel,
+            strlen($tel) >= 12 && substr($tel,0,2)==='55' ? substr($tel,2) : null,
+        ])));
+        $ph   = implode(',', array_fill(0, count($variacoes), '?'));
+        $stmt = $pdo->prepare(
+            "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
+                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+             FROM pacientes p
+             LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
+             WHERE p.clinica_id = ? AND p.ativo = 1
+               AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
+             LIMIT 1"
+        );
+        $stmt->execute(array_merge([$clinica_id], $variacoes));
+        $pac = $stmt->fetch();
+    }
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
     if (!$pac) {
