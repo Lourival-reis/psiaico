@@ -57,10 +57,10 @@ try {
     foreach ($clinicas as $c) echo "  [{$c['id']}] {$c['nome']}\n";
 
     // Profissionais
-    $r = $pdo->query('SELECT id, nome_exibicao, ativo FROM psicologas LIMIT 10');
+    $r = $pdo->query('SELECT id, clinica_id, nome_exibicao, ativo, atende_online, atende_presencial FROM psicologas LIMIT 10');
     echo "\nProfissionais:\n";
     foreach ($r->fetchAll() as $p) {
-        echo "  [{$p['id']}] {$p['nome_exibicao']} (ativo={$p['ativo']})\n";
+        echo "  [{$p['id']}] clinica_id={$p['clinica_id']} {$p['nome_exibicao']} (ativo={$p['ativo']}, online={$p['atende_online']}, presencial={$p['atende_presencial']})\n";
     }
 
     // Disponibilidades
@@ -106,6 +106,20 @@ try {
         foreach ($sess as $s) {
             echo "  [{$s['id']}] {$s['inicio']} | {$s['pac']} c/ {$s['psi']} | {$s['status']}\n";
         }
+    }
+
+    // Contexto das conversas WhatsApp
+    echo "\nContexto salvo nas conversas WhatsApp:\n";
+    $r = $pdo->query('SELECT telefone, paciente_id, contexto, atualizado_em FROM whatsapp_conversas LIMIT 5');
+    foreach ($r->fetchAll() as $c) {
+        echo "  Tel:{$c['telefone']} pac_id={$c['paciente_id']} ctx={$c['contexto']} ({$c['atualizado_em']})\n";
+    }
+
+    // Pacientes com psicologa_id
+    echo "\nPacientes e profissional vinculada:\n";
+    $r = $pdo->query('SELECT p.id, p.nome_registro, p.psicologa_id, ps.nome_exibicao, ps.ativo FROM pacientes p LEFT JOIN psicologas ps ON ps.id = p.psicologa_id WHERE p.ativo = 1 LIMIT 10');
+    foreach ($r->fetchAll() as $p) {
+        echo "  Pac[{$p['id']}] {$p['nome_registro']} → psi_id={$p['psicologa_id']} {$p['nome_exibicao']} (ativo={$p['ativo']})\n";
     }
 
     // Configurações WA
