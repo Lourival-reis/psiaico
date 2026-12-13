@@ -73,22 +73,23 @@ try {
         echo "  [{$p['id']}] clinica_id={$p['clinica_id']} {$p['nome_exibicao']} (ativo={$p['ativo']}, online={$p['atende_online']}, presencial={$p['atende_presencial']})\n";
     }
 
-    // Disponibilidades
+    // Disponibilidades — detalhe completo
     $r = $pdo->query(
-        'SELECT d.psicologa_id, ps.nome_exibicao, COUNT(*) as qtd,
-                GROUP_CONCAT(DISTINCT d.modalidade) as modalidades
+        "SELECT d.id, d.psicologa_id, ps.nome_exibicao,
+                CASE d.dia_semana WHEN 0 THEN 'Dom' WHEN 1 THEN 'Seg' WHEN 2 THEN 'Ter'
+                    WHEN 3 THEN 'Qua' WHEN 4 THEN 'Qui' WHEN 5 THEN 'Sex' ELSE 'Sab' END AS dia,
+                d.hora_inicio, d.hora_fim, d.modalidade
          FROM disponibilidades d
          JOIN psicologas ps ON ps.id = d.psicologa_id
-         GROUP BY d.psicologa_id'
+         ORDER BY d.psicologa_id, d.dia_semana, d.hora_inicio"
     );
     $disps = $r->fetchAll();
     echo "\nDisponibilidades cadastradas:\n";
     if (empty($disps)) {
         echo "  [PROBLEMA] Nenhuma disponibilidade cadastrada!\n";
-        echo "  Sem isso, o agente nunca encontra horários livres.\n";
     } else {
         foreach ($disps as $d) {
-            echo "  Psi [{$d['psicologa_id']}] {$d['nome_exibicao']}: {$d['qtd']} registros | modalidades: {$d['modalidades']}\n";
+            echo "  [{$d['id']}] Psi[{$d['psicologa_id']}] {$d['nome_exibicao']} | {$d['dia']} {$d['hora_inicio']}-{$d['hora_fim']} | {$d['modalidade']}\n";
         }
     }
 

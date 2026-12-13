@@ -275,9 +275,10 @@ IMPORTANTE — NUNCA faça isso:
 - Chame as ferramentas necessárias PRIMEIRO, obtenha os dados reais, e só então escreva a resposta final
 - O paciente recebe apenas UMA mensagem sua por interação — ela deve ser a resposta completa e definitiva
 
-FLUXO DE PRIMEIRO CONTATO (execute nesta ordem):
-1. Chame buscar_paciente_por_telefone com o número do remetente.
-2. DETECÇÃO DE CONVÊNIO/PLATAFORMA: analise o texto da primeira mensagem.
+IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
+1. Chame buscar_paciente_por_telefone com o número do remetente ANTES de qualquer operação.
+   Nunca use psicologa_id ou paciente_id de mensagens anteriores — sempre busque do banco.
+2. DETECÇÃO DE CONVÊNIO/PLATAFORMA (apenas no primeiro contato): analise o texto da primeira mensagem.
    - Se contiver referência a plataforma ou convênio (ex: "vi no Zenklub", "sou do plano X", "código ABC"):
      chame buscar_convenios e encontre o convênio pelo nome ou apelidos.
      Se encontrar: chame vincular_paciente_convenio imediatamente.
