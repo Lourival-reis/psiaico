@@ -835,12 +835,23 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     $tel_completo = $cod_pais . $tel_norm; // com código do país para comparação
 
-    _wa_log_agent('buscar_paciente', ['tel_norm' => $tel_norm, 'tel_completo' => $tel_completo]);
+    // Gera todas as variações possíveis do número:
+    // com/sem código do país × com/sem o 9 extra = até 4 formatos
+    $variacoes = array_values(array_unique(array_filter([
+        $tel_norm,                            // 11 dig sem cod_pais (novo)
+        $tel_sem9,                            // 10 dig sem cod_pais (antigo)
+        $cod_pais . $tel_norm,                // 13 dig com cod_pais (novo)
+        $tel_sem9 ? $cod_pais . $tel_sem9 : null, // 12 dig com cod_pais (antigo)
+    ])));
 
-    // Busca pelo número normalizado E pela variação sem o 9 (retrocompatibilidade)
+    _wa_log_agent('buscar_paciente', ['variacoes' => $variacoes]);
+
+    // Expressão MySQL compatível com 5.7 — strip de formatação sem REGEXP_REPLACE
+    $strip = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.telefone_whatsapp,' ',''),'-',''),'(',''),')',''),'+','')";
+
+    $pac = false;
     try {
-        $variacoes = array_values(array_unique(array_filter([$tel_norm, $tel_sem9])));
-        $ph = implode(',', array_fill(0, count($variacoes), '?'));
+        $ph   = implode(',', array_fill(0, count($variacoes), '?'));
         $stmt = $pdo->prepare(
             "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                     p.convenio_id,
@@ -850,32 +861,13 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
              LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
              LEFT JOIN convenios c   ON c.id  = p.convenio_id
              WHERE p.clinica_id = ? AND p.ativo = 1
-               AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
+               AND {$strip} IN ({$ph})
              LIMIT 1"
         );
         $stmt->execute(array_merge([$clinica_id], $variacoes));
         $pac = $stmt->fetch();
-
-        // Fallback: tenta com CONCAT(cod_pais, telefone) = numero completo
-        if (!$pac) {
-            $stmt2 = $pdo->prepare(
-                "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                        p.convenio_id,
-                        ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome,
-                        c.nome AS convenio_nome
-                 FROM pacientes p
-                 LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
-                 LEFT JOIN convenios c   ON c.id  = p.convenio_id
-                 WHERE p.clinica_id = ? AND p.ativo = 1
-                   AND CONCAT(COALESCE(p.cod_pais,?), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
-                 LIMIT 1"
-            );
-            $stmt2->execute([$clinica_id, $cod_pais, $tel_completo]);
-            $pac = $stmt2->fetch();
-        }
     } catch (Throwable $e) {
         _wa_log_agent('buscar_paciente erro', ['erro' => $e->getMessage()]);
-        $pac = false;
     }
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
