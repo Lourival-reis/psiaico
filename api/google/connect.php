@@ -34,7 +34,7 @@ if ($method === 'DELETE') {
     // Remove tokens do banco
     $pdo->prepare(
         "DELETE FROM configuracoes
-         WHERE clinica_id = ? AND chave IN ('google_access_token','google_refresh_token')"
+         WHERE clinica_id = ? AND chave IN ('google_access_token','google_refresh_token','google_account_email')"
     )->execute([$clinica_id]);
 
     json_ok(['desconectado' => true]);

@@ -73,11 +73,31 @@ if (!$access_token || !$refresh_token) {
 
 $pdo = db();
 
-// Persiste os dois tokens
-foreach ([
+// Busca o e-mail da conta Google conectada
+$google_email = '';
+$ch2 = curl_init('https://www.googleapis.com/oauth2/v2/userinfo');
+curl_setopt_array($ch2, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $access_token],
+    CURLOPT_TIMEOUT        => 10,
+]);
+$resp2 = curl_exec($ch2);
+curl_close($ch2);
+if ($resp2) {
+    $userinfo = json_decode($resp2, true);
+    $google_email = $userinfo['email'] ?? '';
+}
+
+// Persiste tokens + e-mail da conta
+$salvar = [
     'google_access_token'  => $access_token,
     'google_refresh_token' => $refresh_token,
-] as $chave => $valor) {
+];
+if ($google_email) {
+    $salvar['google_account_email'] = $google_email;
+}
+
+foreach ($salvar as $chave => $valor) {
     $pdo->prepare(
         "INSERT INTO configuracoes (clinica_id, chave, valor)
          VALUES (?, ?, ?)

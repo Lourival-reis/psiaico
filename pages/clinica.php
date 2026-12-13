@@ -87,6 +87,7 @@ include __DIR__ . '/../components/layout.php';
     <button class="btn btn-outline" onclick="salvarGoogle()">Salvar credenciais</button>
     <button class="btn btn-primary" id="btn-gc-conectar" onclick="conectarGoogle()">Conectar conta Google</button>
     <button class="btn btn-danger" id="btn-gc-desconectar" style="display:none;" onclick="desconectarGoogle()">Desconectar</button>
+    <span id="gc-account-email" style="display:none;font-size:.82rem;color:var(--text-secondary);"></span>
   </div>
 </div>
 
@@ -105,8 +106,10 @@ async function carregar() {
   if (!res?.ok) return;
 
   let hasRefresh = false;
+  let accountEmail = '';
   res.data.forEach(({ chave, valor }) => {
     if (chave === 'google_refresh_token' && valor) hasRefresh = true;
+    if (chave === 'google_account_email' && valor) accountEmail = valor;
     const el = document.getElementById(chave);
     if (!el) return;
     if (el.type === 'checkbox') {
@@ -122,25 +125,31 @@ async function carregar() {
     meetEl.checked = true;
   }
 
-  _atualizarStatusGc(hasRefresh);
+  _atualizarStatusGc(hasRefresh, accountEmail);
 }
 
-function _atualizarStatusGc(connected) {
+function _atualizarStatusGc(connected, email = '') {
   const badge    = document.getElementById('gc-status-badge');
   const btnConn  = document.getElementById('btn-gc-conectar');
   const btnDisc  = document.getElementById('btn-gc-desconectar');
+  const emailEl  = document.getElementById('gc-account-email');
   if (connected) {
     badge.textContent = 'Conectado';
     badge.style.background = '#d1fae5';
     badge.style.color = '#065f46';
     btnConn.style.display  = 'none';
     btnDisc.style.display  = '';
+    if (emailEl) {
+      emailEl.textContent = email || '';
+      emailEl.style.display = email ? '' : 'none';
+    }
   } else {
     badge.textContent = 'Não conectado';
     badge.style.background = '#e9e9e9';
     badge.style.color = '#666';
     btnConn.style.display  = '';
     btnDisc.style.display  = 'none';
+    if (emailEl) emailEl.style.display = 'none';
   }
 }
 

@@ -25,7 +25,8 @@ function google_config(int $clinica_id): array
                'google_access_token',
                'google_refresh_token',
                'google_calendar_id',
-               'google_meet_enabled'
+               'google_meet_enabled',
+               'google_account_email'
            )"
     );
     $stmt->execute([$clinica_id]);
@@ -38,6 +39,7 @@ function google_config(int $clinica_id): array
         'google_refresh_token' => '',
         'google_calendar_id'   => 'primary',
         'google_meet_enabled'  => '1',
+        'google_account_email' => '',
     ];
 
     foreach ($rows as $row) {
