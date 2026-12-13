@@ -19,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
     $stmt->execute([$clinica_id]);
     $total = $stmt->rowCount();
 
-    auditar((string)$payload['sub'], 'zerar', 'whatsapp_conversas', null, ['total' => $total], null, $clinica_id);
+    auditar((string)$payload['sub'], 'zerar', 'whatsapp_conversas', 'all', null, ['total' => $total], $clinica_id);
     json_ok(['total' => $total]);
 }
 
