@@ -27,7 +27,7 @@ jobs:
           security: loose
           server-dir: psiaico/   # ← FTP conecta em public_html/, então só psiaico/ aqui
           local-dir: ./
-          state-name: .ftp-state.json
+          state-name: .ftp-state-v2.json
           exclude: |
             **/.git*
             **/.git*/**
