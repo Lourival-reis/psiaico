@@ -24,20 +24,23 @@ $menus = [
         ['label' => 'Documentos',   'href' => 'documentos',   'icon' => 'file-text'],
     ],
     'admin' => [
-        ['label' => 'Dashboard',     'href' => 'dashboard',     'icon' => 'home'],
-        ['label' => 'Agenda',        'href' => 'agenda',        'icon' => 'calendar'],
-        ['label' => 'Pacientes',     'href' => 'pacientes',     'icon' => 'users'],
-        ['label' => 'Lista Espera',  'href' => 'lista-espera',  'icon' => 'clock'],
-        ['sep' => true, 'label' => 'Configurações'],
-        ['label' => 'Profissionais',  'href' => 'psicologas',    'icon' => 'user-check'],
-        ['label' => 'Salas',         'href' => 'salas',         'icon' => 'grid'],
-        ['label' => 'Tipos Atend.',  'href' => 'tipos',         'icon' => 'tag'],
-        ['label' => 'Convênios',     'href' => 'convenios',     'icon' => 'shield'],
-        ['label' => 'Abordagens',    'href' => 'abordagens',    'icon' => 'book-open'],
-        ['label' => 'Usuários',      'href' => 'usuarios',      'icon' => 'lock'],
-        ['label' => 'Clínica',       'href' => 'clinica',       'icon' => 'settings'],
-        ['label' => 'Políticas',     'href' => 'politicas',     'icon' => 'file-text'],
-        ['label' => 'WhatsApp',      'href' => 'whatsapp',      'icon' => 'message-circle'],
+        ['label' => 'Dashboard',    'href' => 'dashboard',   'icon' => 'home'],
+        ['label' => 'Agenda',       'href' => 'agenda',      'icon' => 'calendar'],
+        ['label' => 'Pacientes',    'href' => 'pacientes',   'icon' => 'users'],
+        ['label' => 'Lista Espera', 'href' => 'lista-espera','icon' => 'clock'],
+        ['label' => 'Profissionais','href' => 'psicologas',  'icon' => 'user-check'],
+        ['label' => 'Usuários',     'href' => 'usuarios',    'icon' => 'lock'],
+        ['group' => true, 'label' => 'Tabelas Auxiliares', 'icon' => 'grid', 'children' => [
+            ['label' => 'Salas',        'href' => 'salas',      'icon' => 'grid'],
+            ['label' => 'Tipos Atend.', 'href' => 'tipos',      'icon' => 'tag'],
+            ['label' => 'Convênios',    'href' => 'convenios',  'icon' => 'shield'],
+            ['label' => 'Abordagens',   'href' => 'abordagens', 'icon' => 'book-open'],
+        ]],
+        ['group' => true, 'label' => 'Configurações', 'icon' => 'settings', 'children' => [
+            ['label' => 'Clínica',   'href' => 'clinica',   'icon' => 'settings'],
+            ['label' => 'Políticas', 'href' => 'politicas', 'icon' => 'file-text'],
+            ['label' => 'WhatsApp',  'href' => 'whatsapp',  'icon' => 'message-circle'],
+        ]],
     ],
 ];
 
@@ -94,8 +97,41 @@ function icone_svg(string $nome): string {
 
   <nav class="sidebar-nav">
     <?php foreach ($itens as $item): ?>
-      <?php if (!empty($item['sep'])): ?>
+
+      <?php if (!empty($item['group'])): ?>
+        <?php
+          // Verifica se algum filho está ativo para abrir o grupo automaticamente
+          $filho_ativo = false;
+          foreach ($item['children'] as $filho) {
+              if ($atual === $filho['href']) { $filho_ativo = true; break; }
+          }
+        ?>
+        <div class="nav-group <?= $filho_ativo ? 'open' : '' ?>"
+             onclick="this.classList.toggle('open')">
+          <div class="nav-group-header <?= $filho_ativo ? 'has-active' : '' ?>">
+            <?= icone_svg($item['icon']) ?>
+            <?= htmlspecialchars($item['label']) ?>
+            <svg class="nav-group-chevron" xmlns="http://www.w3.org/2000/svg"
+                 viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+          </div>
+          <div class="nav-submenu">
+            <?php foreach ($item['children'] as $filho): ?>
+              <a href="<?= APP_BASE ?>/pages/<?= $filho['href'] ?>.php"
+                 class="nav-item <?= $atual === $filho['href'] ? 'active' : '' ?>"
+                 onclick="event.stopPropagation()">
+                <?= icone_svg($filho['icon']) ?>
+                <?= htmlspecialchars($filho['label']) ?>
+              </a>
+            <?php endforeach; ?>
+          </div>
+        </div>
+
+      <?php elseif (!empty($item['sep'])): ?>
         <div class="nav-section-label"><?= htmlspecialchars($item['label']) ?></div>
+
       <?php else: ?>
         <a href="<?= APP_BASE ?>/pages/<?= $item['href'] ?>.php"
            class="nav-item <?= $atual === $item['href'] ? 'active' : '' ?>">
@@ -103,6 +139,7 @@ function icone_svg(string $nome): string {
           <?= htmlspecialchars($item['label']) ?>
         </a>
       <?php endif; ?>
+
     <?php endforeach; ?>
   </nav>
 

@@ -127,6 +127,40 @@ img { max-width: 100%; display: block; }
   color: #fff;
 }
 
+/* ── Nav groups (submenus) ───────────────────────────────── */
+.nav-group-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  color: rgba(255,255,255,.75);
+  font-size: .88rem;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background .15s, color .15s;
+}
+.nav-group-header:hover { background: rgba(255,255,255,.07); color: #fff; }
+.nav-group-header svg  { width: 18px; height: 18px; flex-shrink: 0; }
+.nav-group-header.has-active { color: #fff; }
+.nav-group-chevron {
+  margin-left: auto;
+  width: 14px; height: 14px;
+  opacity: .5;
+  transition: transform .2s;
+  flex-shrink: 0;
+}
+.nav-group.open .nav-group-chevron { transform: rotate(90deg); }
+.nav-submenu {
+  display: none;
+  background: rgba(0,0,0,.18);
+}
+.nav-group.open .nav-submenu { display: block; }
+.nav-submenu .nav-item {
+  padding-left: 44px;
+  font-size: .84rem;
+}
+
 .sidebar-footer {
   padding: 16px 20px;
   border-top: 1px solid rgba(255,255,255,.08);
