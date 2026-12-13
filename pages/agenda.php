@@ -427,16 +427,21 @@ async function verSessao(id) {
   if (isEncerrada) {
     acoes.innerHTML = `<button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>`;
   } else {
-    let btns = `<button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>`;
-    if (s.status === 'agendada') {
-      btns += `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>`;
-    }
+    // Linha 1: ações principais  |  Linha 2 (se houver): Cancelar à esquerda + Fechar à direita
     if (['agendada','confirmada'].includes(s.status)) {
-      btns += `<button class="btn btn-primary" onclick="mudarStatus('realizada')">Realizada</button>`;
-      btns += `<button class="btn btn-outline" onclick="mudarStatus('falta')">Falta</button>`;
-      btns += `<button class="btn btn-danger" onclick="abrirCancelamento()" style="margin-left:auto;">Cancelar</button>`;
+      acoes.innerHTML = `
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap;width:100%;justify-content:space-between;align-items:center;">
+          <button class="btn btn-danger" onclick="abrirCancelamento()">Cancelar</button>
+          <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
+            ${s.status === 'agendada' ? `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>` : ''}
+            <button class="btn btn-primary" onclick="mudarStatus('realizada')">Realizada</button>
+            <button class="btn btn-outline" onclick="mudarStatus('falta')">Falta</button>
+            <button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>
+          </div>
+        </div>`;
+    } else {
+      acoes.innerHTML = `<button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>`;
     }
-    acoes.innerHTML = btns;
   }
 
   openModal('modal-sessao');
