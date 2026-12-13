@@ -107,6 +107,18 @@ Não forneça previsão de retorno para cancelamentos — informe que a equipe e
   </p>
 </div>
 
+<div class="card" style="margin-top:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Manutenção</span>
+  </div>
+  <p style="margin:.75rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    Zera o histórico e contexto de todas as conversas WhatsApp da clínica.
+    Use quando precisar reiniciar o agente (ex: após alterar configurações, corrigir pacientes ou resolver inconsistências).
+    Os pacientes e sessões <strong>não</strong> são afetados.
+  </p>
+  <button class="btn btn-danger" onclick="zerarConversas()">Zerar conversas WhatsApp</button>
+</div>
+
 <script>
 // Exibe a URL do webhook dinamicamente
 (function () {
@@ -169,6 +181,21 @@ async function salvar() {
     toast('Configurações salvas.', 'success');
   } else {
     toast(res?.message || 'Erro ao salvar.', 'error');
+  }
+}
+
+async function zerarConversas() {
+  const ok = await confirmarExclusao(
+    'Zerar conversas WhatsApp',
+    '<p>Isso apagará o histórico e contexto de <strong>todas</strong> as conversas WhatsApp desta clínica.</p>' +
+    '<p style="color:var(--text-muted);font-size:.875rem;">Pacientes e sessões não serão afetados.</p>'
+  );
+  if (!ok) return;
+  const res = await del('/whatsapp/conversas.php');
+  if (res?.ok) {
+    toast(`${res.data?.total ?? 0} conversa(s) zerada(s).`, 'success');
+  } else {
+    toast(res?.message || 'Erro ao zerar conversas.', 'error');
   }
 }
 
