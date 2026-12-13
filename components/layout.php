@@ -15,7 +15,7 @@ if (!isset($usuario_nome))    $usuario_nome    = '';
   <title><?= htmlspecialchars($titulo) ?> — PsiAiCo</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="<?= APP_BASE ?>/assets/css/app.css">
+  <link rel="stylesheet" href="<?= APP_BASE ?>/assets/css/app.css?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>">
   <script>window.APP_BASE = '<?= APP_BASE ?>';</script>
 </head>
 <body>

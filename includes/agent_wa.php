@@ -29,7 +29,7 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     $historico   = $conversa['historico'] ?? [];
     $historico[] = ['role' => 'user', 'content' => $texto];
 
-    $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id);
+    $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone);
 
     ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
         _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo);
@@ -213,7 +213,7 @@ function _wa_chamar_claude(array $messages, string $system, array $ferramentas):
 
 // ── System Prompt ─────────────────────────────────────────────────────────────
 
-function _wa_system_prompt(array $contexto, int $clinica_id): string {
+function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_remetente = ''): string {
     $pdo  = db();
     $stmt = $pdo->prepare('SELECT nome FROM clinicas WHERE id = ?');
     $stmt->execute([$clinica_id]);
@@ -238,6 +238,9 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
     $hoje      = date('Y-m-d');
     $dias_pt   = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
     $hoje_nome = $dias_pt[(int)date('w')];
+    $bloco_fone = $telefone_remetente
+        ? "\nNÚMERO DESTA CONVERSA: {$telefone_remetente} — use este número em buscar_paciente_por_telefone e registrar_paciente. Nunca peça o telefone ao paciente."
+        : '';
 
     // Profissional única: injeta ID fixo no prompt para o agente nunca errar
     $bloco_profissional_unica = '';
@@ -264,7 +267,7 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
 
     return <<<PROMPT
 Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
-{$bloco_profissional_unica}
+{$bloco_profissional_unica}{$bloco_fone}
 
 {$bloco_clinica}DATA DE HOJE: {$hoje} ({$hoje_nome})
 Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.
@@ -297,11 +300,11 @@ IMPORTANTE — NUNCA faça isso:
 - Se uma ferramenta retornar erro, informe o paciente do erro — nunca finja que deu certo
 
 IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
-1. Chame buscar_paciente_por_telefone com o número do remetente ANTES de qualquer operação.
+1. Chame buscar_paciente_por_telefone usando o NÚMERO DESTA CONVERSA (indicado no topo deste prompt) ANTES de qualquer operação.
    Nunca use psicologa_id ou paciente_id de mensagens anteriores — sempre busque do banco.
 2. Se paciente NÃO encontrado e o usuário quiser agendar:
    a. Pergunte o nome completo (se ainda não tiver)
-   b. Chame registrar_paciente com nome + telefone — obrigatório para obter o paciente_id
+   b. Chame registrar_paciente com nome + o NÚMERO DESTA CONVERSA como telefone — nunca peça o telefone ao paciente, ele já está disponível no system prompt
    c. SÓ depois de ter o paciente_id chame criar_agendamento
 3. DETECÇÃO DE CONVÊNIO/PLATAFORMA (apenas no primeiro contato): analise o texto da primeira mensagem.
    - Se contiver referência a plataforma ou convênio (ex: "vi no Zenklub", "sou do plano X", "código ABC"):
@@ -418,12 +421,12 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'registrar_paciente',
-            'description' => 'Cadastra um novo paciente com nome e telefone. Use apenas após confirmar o nome completo com o usuário.',
+            'description' => 'Cadastra um novo paciente. Use apenas após confirmar o nome completo com o usuário. O telefone é o número desta conversa (NÚMERO DESTA CONVERSA no system prompt) — nunca peça o telefone ao paciente.',
             'input_schema' => [
                 'type'       => 'object',
                 'properties' => [
                     'nome'     => ['type' => 'string', 'description' => 'Nome completo do paciente'],
-                    'telefone' => ['type' => 'string', 'description' => 'WhatsApp com código do país'],
+                    'telefone' => ['type' => 'string', 'description' => 'Número desta conversa WhatsApp (NÚMERO DESTA CONVERSA). Nunca peça ao paciente — use o valor do system prompt.'],
                     'email'    => ['type' => 'string', 'description' => 'E-mail (opcional)'],
                 ],
                 'required' => ['nome', 'telefone'],
