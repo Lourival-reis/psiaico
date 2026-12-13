@@ -773,6 +773,7 @@ function _ft_registrar_paciente(
     int     $clinica_id,
     PDO     $pdo
 ): array {
+    _wa_log_agent('registrar_paciente', ['nome' => $nome, 'telefone' => $telefone]);
     if (!trim($nome) || !$telefone) {
         return ['erro' => 'Nome e telefone são obrigatórios'];
     }
@@ -784,7 +785,7 @@ function _ft_registrar_paciente(
     }
 
     try {
-        // Armazena cod_pais e telefone separados
+        // Armazena cod_pais e telefone separados (após migration_v6)
         // WhatsApp envia com 55 na frente — remove os 2 primeiros dígitos se for '55'
         $tel_limpo = preg_replace('/\D/', '', $telefone);
         $cod_pais  = '55';
@@ -792,17 +793,21 @@ function _ft_registrar_paciente(
             $tel_limpo = substr($tel_limpo, 2);
         }
 
-        $pdo->prepare(
-            'INSERT INTO pacientes
-                (clinica_id, nome_registro, cod_pais, telefone_whatsapp, email, consentimento_lgpd_em)
-             VALUES (?, ?, ?, ?, ?, NOW())'
-        )->execute([
-            $clinica_id,
-            trim($nome),
-            $cod_pais,
-            $tel_limpo,
-            $email ?: null,
-        ]);
+        // Tenta com cod_pais; se coluna não existir ainda, usa fallback sem ela
+        try {
+            $pdo->prepare(
+                'INSERT INTO pacientes
+                    (clinica_id, nome_registro, cod_pais, telefone_whatsapp, email, consentimento_lgpd_em)
+                 VALUES (?, ?, ?, ?, ?, NOW())'
+            )->execute([$clinica_id, trim($nome), $cod_pais, $tel_limpo, $email ?: null]);
+        } catch (Throwable $e) {
+            _wa_log_agent('registrar_paciente fallback (sem cod_pais)', ['erro' => $e->getMessage()]);
+            $pdo->prepare(
+                'INSERT INTO pacientes
+                    (clinica_id, nome_registro, telefone_whatsapp, email, consentimento_lgpd_em)
+                 VALUES (?, ?, ?, ?, NOW())'
+            )->execute([$clinica_id, trim($nome), $tel_limpo, $email ?: null]);
+        }
         $id = (int)$pdo->lastInsertId();
 
         return [
@@ -826,7 +831,9 @@ function _ft_criar_agendamento(
     int    $clinica_id,
     PDO    $pdo
 ): array {
+    _wa_log_agent('criar_agendamento', ['paciente_id' => $paciente_id, 'psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'inicio' => $inicio]);
     if (!$paciente_id || !$psicologa_id || !$tipo_id || !$inicio) {
+        _wa_log_agent('criar_agendamento ERRO', ['motivo' => 'dados incompletos']);
         return ['erro' => 'Dados incompletos para o agendamento'];
     }
 
