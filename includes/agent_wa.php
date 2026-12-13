@@ -239,6 +239,23 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
     $dias_pt   = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
     $hoje_nome = $dias_pt[(int)date('w')];
 
+    // Profissional única: injeta ID fixo no prompt para o agente nunca errar
+    $bloco_profissional_unica = '';
+    $stmt_psis = $pdo->prepare(
+        'SELECT id, nome_exibicao, atende_online, atende_presencial
+         FROM psicologas WHERE clinica_id = ? AND ativo = 1'
+    );
+    $stmt_psis->execute([$clinica_id]);
+    $psis_ativas = $stmt_psis->fetchAll();
+    if (count($psis_ativas) === 1) {
+        $psi_unica    = $psis_ativas[0];
+        $mod_unica    = ($psi_unica['atende_online'] && !$psi_unica['atende_presencial']) ? 'online'
+                      : (!$psi_unica['atende_online'] && $psi_unica['atende_presencial'] ? 'presencial' : 'online ou presencial');
+        $bloco_profissional_unica = "\n\nPROFISSIONAL DA CLÍNICA: {$psi_unica['nome_exibicao']} — psicologa_id={$psi_unica['id']}, modalidade={$mod_unica}."
+            . "\nUse SEMPRE psicologa_id={$psi_unica['id']} em todos os agendamentos e buscas de horário. Nunca use outro ID.";
+
+    }
+
     // Prompt personalizado da clínica (cadastrado na tela de configuração do WhatsApp)
     $prompt_clinica = trim(_config('wa_prompt_clinica', '', $clinica_id));
     $bloco_clinica  = $prompt_clinica
@@ -247,6 +264,7 @@ function _wa_system_prompt(array $contexto, int $clinica_id): string {
 
     return <<<PROMPT
 Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
+{$bloco_profissional_unica}
 
 {$bloco_clinica}DATA DE HOJE: {$hoje} ({$hoje_nome})
 Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.
