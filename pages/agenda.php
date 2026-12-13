@@ -18,10 +18,39 @@ include __DIR__ . '/../components/layout.php';
 </div>
 
 <!-- Week navigation -->
-<div style="display:flex;align-items:center;gap:1rem;margin-bottom:1rem;">
+<div style="display:flex;align-items:center;gap:1rem;margin-bottom:.75rem;flex-wrap:wrap;">
   <button class="btn btn-outline btn-sm" id="btn-semana-ant">&#8592; Anterior</button>
   <span id="label-semana" style="font-weight:600;min-width:220px;text-align:center;"></span>
   <button class="btn btn-outline btn-sm" id="btn-semana-prox">Próxima &#8594;</button>
+</div>
+
+<!-- Filtro de status -->
+<div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem;font-size:.82rem;align-items:center;">
+  <span style="color:var(--text-muted);font-weight:600;">Exibir:</span>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="agendada" checked>
+    <span style="width:10px;height:10px;border-radius:50%;background:#3b82f6;display:inline-block;"></span> Agendada
+  </label>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="confirmada" checked>
+    <span style="width:10px;height:10px;border-radius:50%;background:#22c55e;display:inline-block;"></span> Confirmada
+  </label>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="pendente_aprovacao" checked>
+    <span style="width:10px;height:10px;border-radius:50%;background:#f59e0b;display:inline-block;"></span> Pendente
+  </label>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="realizada">
+    <span style="width:10px;height:10px;border-radius:50%;background:#16a34a;display:inline-block;"></span> Realizada
+  </label>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="falta">
+    <span style="width:10px;height:10px;border-radius:50%;background:#ef4444;display:inline-block;"></span> Falta
+  </label>
+  <label style="display:flex;align-items:center;gap:.35rem;cursor:pointer;">
+    <input type="checkbox" class="filter-status" value="cancelada">
+    <span style="width:10px;height:10px;border-radius:50%;background:#9ca3af;display:inline-block;"></span> Cancelada
+  </label>
 </div>
 
 <!-- Agenda grid -->
@@ -227,9 +256,19 @@ function renderAgenda(seg) {
     dias.push(d);
   }
 
+  // Status marcados nos checkboxes
+  const statusAtivos = new Set(
+    [...document.querySelectorAll('.filter-status:checked')].map(el => el.value)
+  );
+  const sesoesFiltradas = sessoes.filter(s => {
+    const st = s.status;
+    if (st === 'cancelada_paciente' || st === 'cancelada_clinica') return statusAtivos.has('cancelada');
+    return statusAtivos.has(st);
+  });
+
   // Build session map keyed by YYYY-MM-DD + hour
   const sesMap = {};
-  sessoes.forEach(s => {
+  sesoesFiltradas.forEach(s => {
     const dt   = new Date(s.inicio);
     const key  = `${fmtISO(dt)}_${dt.getHours()}`;
     if (!sesMap[key]) sesMap[key] = [];
@@ -446,6 +485,11 @@ document.getElementById('btn-semana-prox').addEventListener('click', () => {
   atualizarLabelSemana();
   carregarAgenda();
 });
+
+// Filtros de status — re-renderiza sem nova chamada à API
+document.querySelectorAll('.filter-status').forEach(el =>
+  el.addEventListener('change', () => renderAgenda(getSegunda(semanaOffset)))
+);
 
 // ---- Select psicóloga ----
 async function carregarPsicologas() {

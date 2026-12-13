@@ -147,6 +147,15 @@ $inline_js = <<<'JS'
 let pacList     = [];
 let psiMap      = {};
 let searchTimer = null;
+let cfgClinica  = { fone_cod_pais_padrao: '55', fone_ddd_padrao: '' };
+
+async function carregarCfgClinica() {
+  const r = await get('/configuracoes/index.php');
+  if (!r?.ok) return;
+  r.data.forEach(({ chave, valor }) => {
+    if (chave in cfgClinica) cfgClinica[chave] = valor;
+  });
+}
 
 async function carregarPsicolagas() {
   const r = await get('/psicologas/index.php?ativo=1');
@@ -241,6 +250,8 @@ function abrirModalNovo() {
   document.getElementById('modal-pac-title').textContent  = 'Novo Paciente';
   document.getElementById('btn-excluir-pac').style.display = 'none';
   document.getElementById('pac-nome_registro').closest('.form-group').style.display = '';
+  // Pré-preenche com defaults da clínica
+  document.getElementById('pac-cod_pais').value = cfgClinica.fone_cod_pais_padrao || '55';
   openModal('modal-pac');
 }
 
@@ -321,7 +332,7 @@ document.getElementById('filter-psi').addEventListener('change', (e) => {
 document.getElementById('btn-excluir-pac').addEventListener('click', excluirPac);
 
 (async () => {
-  await carregarPsicolagas();
+  await Promise.all([carregarPsicolagas(), carregarCfgClinica()]);
   carregarPac();
 })();
 JS;

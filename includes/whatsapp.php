@@ -52,6 +52,31 @@ function wa_clinica_por_phone_id(string $phone_number_id): ?int {
 }
 
 /**
+ * Carrega configurações genéricas de uma clínica por chaves.
+ * Aceita defaults para chaves ausentes.
+ */
+function clinica_config(int $clinica_id, array $chaves, array $defaults = []): array {
+    static $cache = [];
+    $key = $clinica_id . ':' . implode(',', $chaves);
+    if (isset($cache[$key])) return $cache[$key];
+
+    $pdo = db();
+    $in  = implode(',', array_fill(0, count($chaves), '?'));
+    $stmt = $pdo->prepare(
+        "SELECT chave, valor FROM configuracoes WHERE clinica_id = ? AND chave IN ($in)"
+    );
+    $stmt->execute(array_merge([$clinica_id], $chaves));
+
+    $cfg = $defaults;
+    foreach ($stmt->fetchAll() as $row) {
+        $cfg[$row['chave']] = $row['valor'];
+    }
+
+    $cache[$key] = $cfg;
+    return $cfg;
+}
+
+/**
  * Envia uma mensagem de texto simples via WhatsApp.
  */
 function wa_send_text(string $to, string $text, int $clinica_id): bool {

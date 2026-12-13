@@ -35,7 +35,8 @@ $menus = [
         ['label' => 'Convênios',     'href' => 'convenios',     'icon' => 'shield'],
         ['label' => 'Abordagens',    'href' => 'abordagens',    'icon' => 'book-open'],
         ['label' => 'Usuários',      'href' => 'usuarios',      'icon' => 'lock'],
-        ['label' => 'Políticas',     'href' => 'politicas',     'icon' => 'settings'],
+        ['label' => 'Clínica',       'href' => 'clinica',       'icon' => 'settings'],
+        ['label' => 'Políticas',     'href' => 'politicas',     'icon' => 'file-text'],
         ['label' => 'WhatsApp',      'href' => 'whatsapp',      'icon' => 'message-circle'],
     ],
 ];

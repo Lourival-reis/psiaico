@@ -238,9 +238,21 @@ function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_re
     $hoje      = date('Y-m-d');
     $dias_pt   = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
     $hoje_nome = $dias_pt[(int)date('w')];
+
+    // Defaults de telefone da clínica
+    $cfg_fone      = clinica_config($clinica_id,
+        ['fone_cod_pais_padrao', 'fone_ddd_padrao'],
+        ['fone_cod_pais_padrao' => '55', 'fone_ddd_padrao' => '']
+    );
+    $cod_pais_pad  = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
+    $ddd_padrao    = $cfg_fone['fone_ddd_padrao'] ?: '';
+
     $bloco_fone = $telefone_remetente
         ? "\nNÚMERO DESTA CONVERSA: {$telefone_remetente} — use este número em buscar_paciente_por_telefone e registrar_paciente. Nunca peça o telefone ao paciente."
         : '';
+    if ($ddd_padrao) {
+        $bloco_fone .= "\nSe o paciente informar um número sem DDD (menos de 10 dígitos sem o código do país), acrescente o DDD padrão da clínica: {$ddd_padrao}.";
+    }
 
     // Profissional única: injeta ID fixo no prompt para o agente nunca errar
     $bloco_profissional_unica = '';
@@ -826,12 +838,25 @@ function _ft_registrar_paciente(
     }
 
     try {
-        // Armazena cod_pais e telefone separados (após migration_v6)
-        // WhatsApp envia com 55 na frente — remove os 2 primeiros dígitos se for '55'
+        // Armazena cod_pais e telefone separados
+        // WhatsApp envia com código do país na frente (ex: 553199582423)
+        $cfg_fone = clinica_config($clinica_id,
+            ['fone_cod_pais_padrao', 'fone_ddd_padrao'],
+            ['fone_cod_pais_padrao' => '55', 'fone_ddd_padrao' => '']
+        );
+        $cod_pais_pad = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
+        $ddd_padrao   = $cfg_fone['fone_ddd_padrao'] ?: '';
+
         $tel_limpo = preg_replace('/\D/', '', $telefone);
-        $cod_pais  = '55';
-        if (strlen($tel_limpo) >= 12 && substr($tel_limpo, 0, 2) === '55') {
-            $tel_limpo = substr($tel_limpo, 2);
+        $cod_pais  = $cod_pais_pad;
+
+        // Remove código do país se já estiver no início
+        if (strlen($tel_limpo) >= 12 && substr($tel_limpo, 0, strlen($cod_pais_pad)) === $cod_pais_pad) {
+            $tel_limpo = substr($tel_limpo, strlen($cod_pais_pad));
+        }
+        // Se ainda estiver sem DDD (8 dígitos), acrescenta DDD padrão da clínica
+        if ($ddd_padrao && strlen($tel_limpo) === 8) {
+            $tel_limpo = $ddd_padrao . $tel_limpo;
         }
 
         // Tenta com cod_pais; se coluna não existir ainda, usa fallback sem ela
