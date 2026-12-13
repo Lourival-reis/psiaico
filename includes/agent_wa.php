@@ -692,7 +692,7 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                 ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
          FROM pacientes p
-         LEFT JOIN psicologas ps ON ps.id = p.psicologa_id
+         LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
          WHERE p.clinica_id = ? AND p.ativo = 1
            AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
          LIMIT 1"

@@ -1,6 +1,9 @@
 <?php
 // api/whatsapp/webhook.php — Webhook Meta WhatsApp Cloud API
 
+// Fuso horário definido aqui (antes de config.php) para garantir datas corretas nos logs
+date_default_timezone_set('America/Sao_Paulo');
+
 // ── Log de debug — definido ANTES de qualquer require para capturar erros de boot
 function _wa_log(string $msg, mixed $data = null): void {
     $logdir  = __DIR__ . '/../../logs';
