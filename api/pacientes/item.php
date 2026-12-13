@@ -58,9 +58,13 @@ if ($method === 'PUT') {
     foreach ($permitidos_todos as $c) {
         if (array_key_exists($c, $b)) {
             $campos[] = "$c = ?";
-            $params[] = in_array($c, ['elegivel_social', 'ativo'])
-                ? (int)(bool)$b[$c]
-                : ($b[$c] === '' ? null : $b[$c]);
+            if (in_array($c, ['elegivel_social', 'ativo'])) {
+                $params[] = (int)(bool)$b[$c];
+            } elseif ($c === 'telefone_whatsapp') {
+                $params[] = $b[$c] === '' ? null : fone_normalizar($b[$c]);
+            } else {
+                $params[] = $b[$c] === '' ? null : $b[$c];
+            }
         }
     }
     if ($pode_editar_registro) {

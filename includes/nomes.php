@@ -30,6 +30,33 @@ function nome_documento(array $paciente): string {
 }
 
 /**
+ * Normaliza número de telefone para formato internacional brasileiro.
+ * Sempre armazena com código do país (55) + DDD + número.
+ * Exemplos:
+ *   "31999582423"   → "5531999582423"
+ *   "3199582423"    → "55319958 2423"  → "553199582423"
+ *   "553199582423"  → "553199582423"   (já normalizado)
+ *   "(31) 9 9958-2423" → "5531999582423"
+ */
+function fone_normalizar(string $fone): string {
+    $n = preg_replace('/\D/', '', $fone); // só dígitos
+    if ($n === '') return '';
+
+    // Já tem código de país (começa com 55 e tem >= 12 dígitos)
+    if (strlen($n) >= 12 && substr($n, 0, 2) === '55') {
+        return $n;
+    }
+
+    // Número nacional: 10 ou 11 dígitos (DDD + 8 ou 9 dígitos)
+    if (strlen($n) >= 10 && strlen($n) <= 11) {
+        return '55' . $n;
+    }
+
+    // Qualquer outro formato: retorna só dígitos (melhor esforço)
+    return $n;
+}
+
+/**
  * Extrai o primeiro token separado por espaço.
  */
 function primeiro_nome(string $nome): string {

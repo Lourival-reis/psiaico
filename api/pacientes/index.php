@@ -61,7 +61,7 @@ if ($method === 'POST') {
         trim($b['nome_registro']),
         $b['nome_social']           ?? null,
         $b['apelido']               ?? null,
-        trim($b['telefone_whatsapp']),
+        fone_normalizar($b['telefone_whatsapp']),
         $b['email']                 ?? null,
         $b['data_nascimento']       ?? null,
         $b['genero']                ?? null,

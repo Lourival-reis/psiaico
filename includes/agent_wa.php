@@ -692,43 +692,22 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 }
 
 function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array {
-    $tel = preg_replace('/\D/', '', $telefone);
+    // Normaliza para formato internacional (5531999582423)
+    // O banco agora também armazena normalizado — busca direta, sem variações
+    $tel_norm = fone_normalizar($telefone);
 
-    // Gera variações do número para cobrir diferentes formatos de armazenamento.
-    // WhatsApp envia sempre com código do país: 55 + DDD + número
-    // Banco pode ter: com 55, sem 55, com 9 após DDD, sem 9 após DDD
-    $variacoes = [$tel];
+    _wa_log_agent('buscar_paciente', ['tel_normalizado' => $tel_norm]);
 
-    $sem_pais = $tel;
-    if (strlen($tel) >= 12 && substr($tel, 0, 2) === '55') {
-        $sem_pais = substr($tel, 2); // remove 55
-        $variacoes[] = $sem_pais;
-    }
-
-    // sem_pais com 10 dígitos (DDD + 8): adiciona variação com 9 (DDD + 9 + 8)
-    if (strlen($sem_pais) === 10) {
-        $variacoes[] = substr($sem_pais, 0, 2) . '9' . substr($sem_pais, 2);
-    }
-    // sem_pais com 11 dígitos (DDD + 9 + 8): adiciona variação sem 9 (DDD + 8)
-    elseif (strlen($sem_pais) === 11 && substr($sem_pais, 2, 1) === '9') {
-        $variacoes[] = substr($sem_pais, 0, 2) . substr($sem_pais, 3);
-    }
-
-    $variacoes = array_values(array_unique(array_filter($variacoes)));
-
-    _wa_log_agent('buscar_paciente variacoes', ['original' => $tel, 'variacoes' => $variacoes]);
-
-    $ph   = implode(',', array_fill(0, count($variacoes), '?'));
     $stmt = $pdo->prepare(
         "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                 ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
          FROM pacientes p
          LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
          WHERE p.clinica_id = ? AND p.ativo = 1
-           AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
+           AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') = ?
          LIMIT 1"
     );
-    $stmt->execute(array_merge([$clinica_id], $variacoes));
+    $stmt->execute([$clinica_id, $tel_norm]);
     $pac = $stmt->fetch();
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
@@ -779,7 +758,7 @@ function _ft_registrar_paciente(
         )->execute([
             $clinica_id,
             trim($nome),
-            preg_replace('/\D/', '', $telefone),
+            fone_normalizar($telefone),
             $email ?: null,
         ]);
         $id = (int)$pdo->lastInsertId();
