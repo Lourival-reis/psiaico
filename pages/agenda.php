@@ -387,6 +387,13 @@ async function verSessao(id) {
         <span style="color:var(--text-muted);">Modalidade</span>
         <span>${s.modalidade}</span>
       </div>
+      ${s.meet_link ? `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="color:var(--text-muted);">Google Meet</span>
+        <a href="${s.meet_link}" target="_blank" class="btn btn-sm btn-outline" style="font-size:.78rem;padding:.25rem .6rem;">
+          Abrir Meet
+        </a>
+      </div>` : ''}
       ${parseFloat(s.valor_paciente) > 0 ? `
       <div style="display:flex;justify-content:space-between;">
         <span style="color:var(--text-muted);">Valor paciente</span>

@@ -35,16 +35,113 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- ── Google Calendar / Meet ─────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Google Calendar / Meet</span>
+    <span id="gc-status-badge" style="font-size:.78rem;padding:.2rem .6rem;border-radius:999px;background:#e9e9e9;color:#666;">
+      Verificando…
+    </span>
+  </div>
+  <p style="margin:.75rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    Ao criar uma sessão, um evento é adicionado automaticamente ao Google Calendar
+    com um link do Google Meet. Configure as credenciais OAuth2 do seu projeto Google Cloud e clique em
+    <strong>Conectar conta Google</strong>.
+  </p>
+
+  <?php if (!empty($_GET['google_success'])): ?>
+  <div class="alert alert-success" style="margin-bottom:1rem;">Conta Google conectada com sucesso.</div>
+  <?php elseif (!empty($_GET['google_error'])): ?>
+  <div class="alert alert-danger" style="margin-bottom:1rem;">Erro ao conectar: <?= htmlspecialchars($_GET['google_error']) ?></div>
+  <?php endif; ?>
+
+  <div class="form-row">
+    <div class="form-group" style="flex:1;min-width:220px;">
+      <label class="form-label">Client ID</label>
+      <input type="text" class="form-control" id="google_client_id" placeholder="…apps.googleusercontent.com">
+    </div>
+    <div class="form-group" style="flex:1;min-width:220px;">
+      <label class="form-label">Client Secret</label>
+      <div style="display:flex;gap:.4rem;">
+        <input type="password" class="form-control" id="google_client_secret" placeholder="GOCSPX-…" style="flex:1;">
+        <button type="button" class="btn btn-outline" style="padding:.4rem .7rem;"
+                onclick="toggleSecret('google_client_secret', this)" title="Mostrar/ocultar">&#128065;</button>
+      </div>
+    </div>
+  </div>
+  <div class="form-row">
+    <div class="form-group" style="flex:1;min-width:220px;">
+      <label class="form-label">Calendar ID</label>
+      <input type="text" class="form-control" id="google_calendar_id" placeholder="primary">
+      <div class="form-hint">Deixe em branco para usar o calendário principal.</div>
+    </div>
+    <div class="form-group" style="flex:1;min-width:220px;justify-content:flex-end;display:flex;align-items:flex-end;">
+      <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.9rem;">
+        <input type="checkbox" id="google_meet_enabled" value="1" style="width:16px;height:16px;">
+        Criar link Google Meet automaticamente
+      </label>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.5rem;align-items:center;">
+    <button class="btn btn-outline" onclick="salvarGoogle()">Salvar credenciais</button>
+    <button class="btn btn-primary" id="btn-gc-conectar" onclick="conectarGoogle()">Conectar conta Google</button>
+    <button class="btn btn-danger" id="btn-gc-desconectar" style="display:none;" onclick="desconectarGoogle()">Desconectar</button>
+  </div>
+</div>
+
 <script>
 const CAMPOS = ['fone_cod_pais_padrao', 'fone_ddd_padrao'];
+const CAMPOS_GOOGLE = ['google_client_id', 'google_client_secret', 'google_calendar_id', 'google_meet_enabled'];
+
+function toggleSecret(id, btn) {
+  const el = document.getElementById(id);
+  if (el.type === 'password') { el.type = 'text'; btn.textContent = '🙈'; }
+  else { el.type = 'password'; btn.innerHTML = '&#128065;'; }
+}
 
 async function carregar() {
   const res = await get('/configuracoes/index.php');
   if (!res?.ok) return;
+
+  let hasRefresh = false;
   res.data.forEach(({ chave, valor }) => {
+    if (chave === 'google_refresh_token' && valor) hasRefresh = true;
     const el = document.getElementById(chave);
-    if (el) el.value = valor;
+    if (!el) return;
+    if (el.type === 'checkbox') {
+      el.checked = (valor === '1' || valor === 1 || valor === true);
+    } else {
+      el.value = valor;
+    }
   });
+
+  // Garante que google_meet_enabled fique marcado por padrão se não existir ainda
+  const meetEl = document.getElementById('google_meet_enabled');
+  if (meetEl && !res.data.find(r => r.chave === 'google_meet_enabled')) {
+    meetEl.checked = true;
+  }
+
+  _atualizarStatusGc(hasRefresh);
+}
+
+function _atualizarStatusGc(connected) {
+  const badge    = document.getElementById('gc-status-badge');
+  const btnConn  = document.getElementById('btn-gc-conectar');
+  const btnDisc  = document.getElementById('btn-gc-desconectar');
+  if (connected) {
+    badge.textContent = 'Conectado';
+    badge.style.background = '#d1fae5';
+    badge.style.color = '#065f46';
+    btnConn.style.display  = 'none';
+    btnDisc.style.display  = '';
+  } else {
+    badge.textContent = 'Não conectado';
+    badge.style.background = '#e9e9e9';
+    badge.style.color = '#666';
+    btnConn.style.display  = '';
+    btnDisc.style.display  = 'none';
+  }
 }
 
 async function salvar() {
@@ -63,6 +160,38 @@ async function salvar() {
     toast('Configurações salvas.', 'success');
   } else {
     toast(res?.message || 'Erro ao salvar.', 'error');
+  }
+}
+
+async function salvarGoogle() {
+  const dados = {};
+  CAMPOS_GOOGLE.forEach(c => {
+    const el = document.getElementById(c);
+    if (!el) return;
+    if (el.type === 'checkbox') dados[c] = el.checked ? '1' : '0';
+    else if (el.value.trim()) dados[c] = el.value.trim();
+  });
+  // Garante google_calendar_id mesmo vazio (padrão "primary")
+  if (!dados['google_calendar_id']) dados['google_calendar_id'] = 'primary';
+
+  const res = await post('/configuracoes/index.php', dados);
+  if (res?.ok) toast('Credenciais Google salvas.', 'success');
+  else toast(res?.message || 'Erro ao salvar.', 'error');
+}
+
+function conectarGoogle() {
+  // Redireciona para o endpoint que inicia o OAuth2
+  window.location.href = (window.APP_BASE || '') + '/api/google/connect.php';
+}
+
+async function desconectarGoogle() {
+  if (!confirm('Deseja desconectar a conta Google? O link Meet não será mais gerado automaticamente.')) return;
+  const res = await del('/google/connect.php');
+  if (res?.ok) {
+    _atualizarStatusGc(false);
+    toast('Conta Google desconectada.', 'success');
+  } else {
+    toast(res?.message || 'Erro ao desconectar.', 'error');
   }
 }
 

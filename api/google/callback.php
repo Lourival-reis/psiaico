@@ -1,0 +1,89 @@
+<?php
+/**
+ * PsiAiCo — Callback OAuth2 do Google Calendar.
+ * Troca o code por tokens e persiste no banco.
+ */
+
+require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/google_calendar.php';
+
+$base = defined('APP_BASE') ? APP_BASE : '/psiaico';
+$redirect_page = $base . '/pages/clinica.php';
+
+// Erros retornados pelo Google
+if (!empty($_GET['error'])) {
+    header('Location: ' . $redirect_page . '?google_error=' . urlencode($_GET['error']));
+    exit;
+}
+
+$code       = $_GET['code']  ?? '';
+$clinica_id = (int)($_GET['state'] ?? 0);
+
+if (!$code || !$clinica_id) {
+    header('Location: ' . $redirect_page . '?google_error=invalid_callback');
+    exit;
+}
+
+$cfg = google_config($clinica_id);
+
+if (empty($cfg['google_client_id']) || empty($cfg['google_client_secret'])) {
+    header('Location: ' . $redirect_page . '?google_error=client_not_configured');
+    exit;
+}
+
+$redirect_uri = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http')
+    . '://' . $_SERVER['HTTP_HOST']
+    . (defined('APP_BASE') ? APP_BASE : '/psiaico')
+    . '/api/google/callback.php';
+
+// Troca o code pelo par access_token + refresh_token
+$ch = curl_init('https://oauth2.googleapis.com/token');
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_POST           => true,
+    CURLOPT_POSTFIELDS     => http_build_query([
+        'code'          => $code,
+        'client_id'     => $cfg['google_client_id'],
+        'client_secret' => $cfg['google_client_secret'],
+        'redirect_uri'  => $redirect_uri,
+        'grant_type'    => 'authorization_code',
+    ]),
+    CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+    CURLOPT_TIMEOUT    => 15,
+]);
+$resp = curl_exec($ch);
+$http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+curl_close($ch);
+
+if ($http !== 200 || !$resp) {
+    error_log('[Google OAuth] token exchange failed HTTP ' . $http . ': ' . $resp);
+    header('Location: ' . $redirect_page . '?google_error=token_exchange_failed');
+    exit;
+}
+
+$data = json_decode($resp, true);
+$access_token  = $data['access_token']  ?? null;
+$refresh_token = $data['refresh_token'] ?? null;
+
+if (!$access_token || !$refresh_token) {
+    error_log('[Google OAuth] tokens ausentes na resposta: ' . $resp);
+    header('Location: ' . $redirect_page . '?google_error=tokens_missing');
+    exit;
+}
+
+$pdo = db();
+
+// Persiste os dois tokens
+foreach ([
+    'google_access_token'  => $access_token,
+    'google_refresh_token' => $refresh_token,
+] as $chave => $valor) {
+    $pdo->prepare(
+        "INSERT INTO configuracoes (clinica_id, chave, valor)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE valor = VALUES(valor)"
+    )->execute([$clinica_id, $chave, $valor]);
+}
+
+header('Location: ' . $redirect_page . '?google_success=1');
+exit;

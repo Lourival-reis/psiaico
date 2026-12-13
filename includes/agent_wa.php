@@ -1016,6 +1016,32 @@ function _ft_criar_agendamento(
             return ['erro' => 'Agendamento criado mas não foi possível confirmar os dados. Entre em contato com a clínica.'];
         }
 
+        // Google Calendar + Meet
+        $meet_link_wa = null;
+        try {
+            require_once __DIR__ . '/google_calendar.php';
+            $stmtPacGc = $pdo->prepare('SELECT nome_registro, nome_social, email FROM pacientes WHERE id = ?');
+            $stmtPacGc->execute([$paciente_id]);
+            $pac_gc = $stmtPacGc->fetch();
+            $dados_gc = [
+                'inicio'         => $inicio_dt->format('Y-m-d H:i:s'),
+                'fim'            => $fim_dt->format('Y-m-d H:i:s'),
+                'tipo_nome'      => $ses_salva['tipo_nome'],
+                'psicologa_nome' => $ses_salva['psicologa_nome'],
+                'paciente_nome'  => ($pac_gc['nome_social'] ?: $pac_gc['nome_registro']) ?? '',
+                'paciente_email' => $pac_gc['email'] ?? null,
+                'modalidade'     => $modalidade,
+            ];
+            $evento_gc = google_criar_evento($dados_gc, $clinica_id, $pdo);
+            if ($evento_gc) {
+                $pdo->prepare('UPDATE sessoes SET meet_link = ?, google_event_id = ? WHERE id = ?')
+                    ->execute([$evento_gc['meet_link'], $evento_gc['event_id'], $sessao_id]);
+                $meet_link_wa = $evento_gc['meet_link'];
+            }
+        } catch (Throwable $eGc) {
+            error_log('[Google Calendar] _ft_criar_agendamento: ' . $eGc->getMessage());
+        }
+
         $dt_salva = new DateTime($ses_salva['inicio']);
         $dias  = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
         $meses = ['','janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -1027,6 +1053,7 @@ function _ft_criar_agendamento(
             'tipo_nome'            => $ses_salva['tipo_nome'],
             'psicologa_nome'       => $ses_salva['psicologa_nome'],
             'modalidade'           => $ses_salva['modalidade'],
+            'meet_link'            => $meet_link_wa,
             'exibicao'             => $dias[(int)$dt_salva->format('w')] . ', '
                                     . $dt_salva->format('d') . ' de '
                                     . $meses[(int)$dt_salva->format('m')]

@@ -160,7 +160,40 @@ if ($method === 'POST') {
     // 9. Audit
     auditar((string)$payload['sub'], 'criar', 'sessoes', $newId, null, $nova, $clinica_id);
 
-    // 10. Return
+    // 10. Google Calendar + Meet
+    require_once __DIR__ . '/../../includes/google_calendar.php';
+    try {
+        $dados_evento = [
+            'inicio'         => $inicio_dt->format('Y-m-d H:i:s'),
+            'fim'            => $fim_dt->format('Y-m-d H:i:s'),
+            'tipo_nome'      => $tipo['nome'] ?? '',
+            'psicologa_nome' => '',
+            'paciente_nome'  => '',
+            'modalidade'     => $modalidade,
+        ];
+
+        $stmtNm = $pdo->prepare('SELECT nome_exibicao FROM psicologas WHERE id = ?');
+        $stmtNm->execute([$psicologa_id]);
+        $dados_evento['psicologa_nome'] = $stmtNm->fetchColumn() ?: '';
+
+        $stmtPac = $pdo->prepare('SELECT nome_registro, nome_social, email FROM pacientes WHERE id = ?');
+        $stmtPac->execute([$paciente_id]);
+        $pac_row = $stmtPac->fetch();
+        $dados_evento['paciente_nome']  = ($pac_row['nome_social'] ?: $pac_row['nome_registro']) ?? '';
+        $dados_evento['paciente_email'] = $pac_row['email'] ?? null;
+
+        $evento = google_criar_evento($dados_evento, $clinica_id, $pdo);
+        if ($evento) {
+            $pdo->prepare('UPDATE sessoes SET meet_link = ?, google_event_id = ? WHERE id = ?')
+                ->execute([$evento['meet_link'], $evento['event_id'], $newId]);
+            $nova['meet_link']       = $evento['meet_link'];
+            $nova['google_event_id'] = $evento['event_id'];
+        }
+    } catch (Throwable $e) {
+        error_log('[Google Calendar] ' . $e->getMessage());
+    }
+
+    // 11. Return
     json_ok($nova, 201);
 }
 
