@@ -355,13 +355,21 @@ IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
    - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais com o perfil do paciente).
 
 FLUXO DE AGENDAMENTO:
-- Identifique o paciente (buscar_paciente_por_telefone) → se novo, registre (registrar_paciente) → busque horários → confirme com o paciente → chame criar_agendamento → informe o paciente com os dados retornados pela ferramenta.
+- Identifique o paciente (buscar_paciente_por_telefone) → defina convênio → se novo, registre (registrar_paciente) → busque horários → confirme com o paciente → chame criar_agendamento → informe o paciente com os dados retornados pela ferramenta.
 - O campo "inicio" enviado para criar_agendamento deve ser EXATAMENTE o valor do campo "inicio" retornado por buscar_horarios_disponiveis — nunca recalcule nem altere.
 - Nunca reutilize tipo_id, psicologa_id ou paciente_id armazenados em mensagens anteriores — sempre use os valores obtidos pelas ferramentas na mesma interação.
 - Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
 - Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
 - Se não houver horários disponíveis e a clínica tiver apenas UMA profissional ativa, NÃO ofereça outras profissionais — informe que não há horários disponíveis no momento e sugira que a equipe entrará em contato para agendar.
+
+CONVÊNIO NO AGENDAMENTO (regra obrigatória):
+- buscar_paciente_por_telefone retorna "convenio_id" e "convenio_nome" do paciente.
+- Se convenio_id NÃO for nulo: SEMPRE pergunte ao paciente antes de confirmar o horário:
+  "Sua sessão será pelo convênio [convenio_nome] ou particular?"
+  - Se escolher o convênio: passe convenio_id em criar_agendamento.
+  - Se escolher particular: omita convenio_id (não envie o campo).
+- Se convenio_id for nulo: o paciente não tem convênio — use particular automaticamente, sem perguntar.
 
 CONFIRMAÇÃO DE AGENDAMENTO (regra obrigatória):
 - Só envie confirmação ao paciente após criar_agendamento retornar um sessao_id válido.
@@ -471,7 +479,7 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'criar_agendamento',
-            'description' => 'Cria um agendamento de sessão. Confirme todos os detalhes com o paciente antes de chamar esta ferramenta.',
+            'description' => 'Cria um agendamento de sessão. Confirme todos os detalhes com o paciente antes de chamar esta ferramenta. Inclua convenio_id se o paciente escolheu usar o convênio, ou omita para particular.',
             'input_schema' => [
                 'type'       => 'object',
                 'properties' => [
@@ -480,6 +488,7 @@ function _wa_ferramentas(): array {
                     'tipo_id'      => ['type' => 'integer', 'description' => 'ID do tipo de atendimento'],
                     'modalidade'   => ['type' => 'string',  'enum' => ['presencial', 'online']],
                     'inicio'       => ['type' => 'string',  'description' => 'Data e hora no formato YYYY-MM-DD HH:MM:SS'],
+                    'convenio_id'  => ['type' => 'integer', 'description' => 'ID do convênio (retornado por buscar_paciente_por_telefone). Omitir para particular.'],
                 ],
                 'required' => ['paciente_id', 'psicologa_id', 'tipo_id', 'modalidade', 'inicio'],
             ],
@@ -566,7 +575,8 @@ function _wa_executar_ferramenta(
                 $input['modalidade']           ?? 'presencial',
                 $input['inicio']               ?? '',
                 $clinica_id,
-                $pdo
+                $pdo,
+                !empty($input['convenio_id']) ? (int)$input['convenio_id'] : null
             );
 
         case 'buscar_sessoes_paciente':
@@ -833,9 +843,12 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         $ph = implode(',', array_fill(0, count($variacoes), '?'));
         $stmt = $pdo->prepare(
             "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+                    p.convenio_id,
+                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome,
+                    c.nome AS convenio_nome
              FROM pacientes p
              LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
+             LEFT JOIN convenios c   ON c.id  = p.convenio_id
              WHERE p.clinica_id = ? AND p.ativo = 1
                AND REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '') IN ($ph)
              LIMIT 1"
@@ -847,9 +860,12 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         if (!$pac) {
             $stmt2 = $pdo->prepare(
                 "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                        ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome
+                        p.convenio_id,
+                        ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome,
+                        c.nome AS convenio_nome
                  FROM pacientes p
                  LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
+                 LEFT JOIN convenios c   ON c.id  = p.convenio_id
                  WHERE p.clinica_id = ? AND p.ativo = 1
                    AND CONCAT(COALESCE(p.cod_pais,?), REGEXP_REPLACE(p.telefone_whatsapp, '[^0-9]', '')) = ?
                  LIMIT 1"
@@ -869,11 +885,13 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     $nome = $pac['nome_social'] ?: $pac['nome_registro'];
     $result = [
-        'encontrado'  => true,
-        'paciente_id' => (int)$pac['id'],
-        'nome'        => $nome,
-        'genero'      => $pac['genero'] ?? null,
-        '_contexto'   => ['paciente_id' => (int)$pac['id'], 'genero_paciente' => $pac['genero'] ?? null],
+        'encontrado'   => true,
+        'paciente_id'  => (int)$pac['id'],
+        'nome'         => $nome,
+        'genero'       => $pac['genero'] ?? null,
+        'convenio_id'  => $pac['convenio_id'] ? (int)$pac['convenio_id'] : null,
+        'convenio_nome'=> $pac['convenio_nome'] ?? null,
+        '_contexto'    => ['paciente_id' => (int)$pac['id'], 'genero_paciente' => $pac['genero'] ?? null],
     ];
 
     if ($pac['psicologa_id']) {
@@ -949,9 +967,10 @@ function _ft_criar_agendamento(
     string $modalidade,
     string $inicio,
     int    $clinica_id,
-    PDO    $pdo
+    PDO    $pdo,
+    ?int   $convenio_id = null
 ): array {
-    _wa_log_agent('criar_agendamento', ['paciente_id' => $paciente_id, 'psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'inicio' => $inicio]);
+    _wa_log_agent('criar_agendamento', ['paciente_id' => $paciente_id, 'psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'inicio' => $inicio, 'convenio_id' => $convenio_id]);
     if (!$paciente_id || !$psicologa_id || !$tipo_id || !$inicio) {
         _wa_log_agent('criar_agendamento ERRO', ['motivo' => 'dados incompletos']);
         return ['erro' => 'Dados incompletos para o agendamento'];
@@ -971,7 +990,7 @@ function _ft_criar_agendamento(
     }
 
     try {
-        $vs = resolver_valor($tipo_id, $psicologa_id, null);
+        $vs = resolver_valor($tipo_id, $psicologa_id, $convenio_id);
     } catch (Throwable $e) {
         $vs = (object)['valor_paciente' => $tipo['valor_padrao'], 'valor_convenio' => 0];
     }
@@ -982,8 +1001,8 @@ function _ft_criar_agendamento(
         $pdo->prepare(
             'INSERT INTO sessoes
                 (paciente_id, psicologa_id, tipo_id, modalidade, inicio, fim,
-                 status, valor_paciente, valor_convenio, origem, criado_por)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 status, convenio_id, valor_paciente, valor_convenio, origem, criado_por)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $paciente_id,
             $psicologa_id,
@@ -992,6 +1011,7 @@ function _ft_criar_agendamento(
             $inicio_dt->format('Y-m-d H:i:s'),
             $fim_dt->format('Y-m-d H:i:s'),
             $status,
+            $convenio_id,
             $vs->valor_paciente ?? 0,
             $vs->valor_convenio ?? 0,
             'whatsapp',
