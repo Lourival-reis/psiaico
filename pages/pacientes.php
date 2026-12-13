@@ -116,11 +116,19 @@ include __DIR__ . '/../components/layout.php';
             </select>
           </div>
         </div>
-        <div class="form-group" style="margin-top:1rem;">
-          <label class="form-label">Profissional Responsável</label>
-          <select class="form-control" id="pac-psicologa_id">
-            <option value="">— Sem vínculo —</option>
-          </select>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Profissional Responsável</label>
+            <select class="form-control" id="pac-psicologa_id">
+              <option value="">— Sem vínculo —</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">Convênio padrão</label>
+            <select class="form-control" id="pac-convenio_id">
+              <option value="">— Particular / sem convênio —</option>
+            </select>
+          </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
           <div class="form-group">
@@ -146,6 +154,7 @@ include __DIR__ . '/../components/layout.php';
 $inline_js = <<<'JS'
 let pacList     = [];
 let psiMap      = {};
+let convMap     = {};
 let searchTimer = null;
 let cfgClinica  = { fone_cod_pais_padrao: '55', fone_ddd_padrao: '' };
 
@@ -166,6 +175,16 @@ async function carregarPsicolagas() {
     psiMap[p.id] = p.nome_exibicao;
     sel1.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
     sel2.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
+  });
+}
+
+async function carregarConvenios() {
+  const r = await get('/convenios/index.php?ativo=1');
+  if (!r?.ok) return;
+  const sel = document.getElementById('pac-convenio_id');
+  r.data.forEach(c => {
+    convMap[c.id] = c.nome;
+    sel.innerHTML += `<option value="${c.id}">${c.nome}</option>`;
   });
 }
 
@@ -227,6 +246,7 @@ async function editarPac(id) {
   document.getElementById('pac-cidade').value            = p.cidade || '';
   document.getElementById('pac-uf').value                = p.uf || '';
   document.getElementById('pac-psicologa_id').value      = p.psicologa_id || '';
+  document.getElementById('pac-convenio_id').value       = p.convenio_id  || '';
   document.getElementById('pac-responsavel_nome').value  = p.responsavel_nome || '';
   document.getElementById('pac-responsavel_telefone').value = p.responsavel_telefone || '';
   document.getElementById('modal-pac-title').textContent       = 'Editar Paciente';
@@ -299,6 +319,7 @@ document.getElementById('form-pac').addEventListener('submit', async (e) => {
     cidade:              document.getElementById('pac-cidade').value || null,
     uf:                  document.getElementById('pac-uf').value || null,
     psicologa_id:        document.getElementById('pac-psicologa_id').value || null,
+    convenio_id:         document.getElementById('pac-convenio_id').value  || null,
     responsavel_nome:    document.getElementById('pac-responsavel_nome').value || null,
     responsavel_telefone:document.getElementById('pac-responsavel_telefone').value || null,
   };
@@ -332,7 +353,7 @@ document.getElementById('filter-psi').addEventListener('change', (e) => {
 document.getElementById('btn-excluir-pac').addEventListener('click', excluirPac);
 
 (async () => {
-  await Promise.all([carregarPsicolagas(), carregarCfgClinica()]);
+  await Promise.all([carregarPsicolagas(), carregarConvenios(), carregarCfgClinica()]);
   carregarPac();
 })();
 JS;

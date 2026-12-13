@@ -16,24 +16,27 @@ $perfil     = $payload['perfil'];
 $clinica_id = clinica_id($payload);
 
 if ($method === 'GET') {
-    $sql    = 'SELECT * FROM pacientes WHERE clinica_id = ?';
+    $sql    = 'SELECT p.*, c.nome AS convenio_nome
+               FROM pacientes p
+               LEFT JOIN convenios c ON c.id = p.convenio_id
+               WHERE p.clinica_id = ?';
     $params = [$clinica_id];
 
     if (isset($_GET['ativo'])) {
-        $sql   .= ' AND ativo = ?';
+        $sql   .= ' AND p.ativo = ?';
         $params[] = (int)$_GET['ativo'];
     }
     if (!empty($_GET['psicologa_id'])) {
-        $sql   .= ' AND psicologa_id = ?';
+        $sql   .= ' AND p.psicologa_id = ?';
         $params[] = (int)$_GET['psicologa_id'];
     }
     if (!empty($_GET['q'])) {
         $like    = '%' . $_GET['q'] . '%';
-        $sql    .= ' AND (nome_registro LIKE ? OR nome_social LIKE ? OR telefone_whatsapp LIKE ?)';
+        $sql    .= ' AND (p.nome_registro LIKE ? OR p.nome_social LIKE ? OR p.telefone_whatsapp LIKE ?)';
         $params  = array_merge($params, [$like, $like, $like]);
     }
 
-    $sql .= ' ORDER BY nome_registro';
+    $sql .= ' ORDER BY p.nome_registro';
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = $stmt->fetchAll();
@@ -52,9 +55,9 @@ if ($method === 'POST') {
     $stmt = $pdo->prepare(
         'INSERT INTO pacientes
             (clinica_id, nome_registro, nome_social, apelido, cod_pais, telefone_whatsapp, email,
-             data_nascimento, genero, cpf, psicologa_id, responsavel_nome, responsavel_telefone,
-             cidade, uf, consentimento_lgpd_em)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+             data_nascimento, genero, cpf, psicologa_id, convenio_id,
+             responsavel_nome, responsavel_telefone, cidade, uf, consentimento_lgpd_em)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
     );
     $stmt->execute([
         $clinica_id,
@@ -68,6 +71,7 @@ if ($method === 'POST') {
         $b['genero']                ?? null,
         $b['cpf']                   ?? null,
         !empty($b['psicologa_id'])  ? (int)$b['psicologa_id'] : null,
+        !empty($b['convenio_id'])   ? (int)$b['convenio_id']  : null,
         $b['responsavel_nome']      ?? null,
         $b['responsavel_telefone']  ?? null,
         $b['cidade']                ?? null,

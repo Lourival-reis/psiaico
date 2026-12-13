@@ -138,6 +138,13 @@ include __DIR__ . '/../components/layout.php';
           </div>
         </div>
         <div class="form-group">
+          <label class="form-label">Convênio</label>
+          <select class="form-control" id="ag-convenio_id">
+            <option value="">— Particular / sem convênio —</option>
+          </select>
+          <div class="form-hint" id="ag-convenio-hint" style="display:none;"></div>
+        </div>
+        <div class="form-group">
           <label class="form-label">Data *</label>
           <input type="date" class="form-control" id="ag-data" required>
         </div>
@@ -542,7 +549,8 @@ async function carregarTipos() {
 }
 
 // ---- Patient search ----
-let pacTimer = null;
+let pacTimer   = null;
+let pacResults = []; // guarda lista para pre-fill de convenio
 document.getElementById('ag-pac-search').addEventListener('input', (e) => {
   clearTimeout(pacTimer);
   const q = e.target.value;
@@ -550,6 +558,7 @@ document.getElementById('ag-pac-search').addEventListener('input', (e) => {
   pacTimer = setTimeout(async () => {
     const r = await get(`/pacientes/index.php?q=${encodeURIComponent(q)}&ativo=1`);
     if (!r?.ok) return;
+    pacResults = r.data;
     const div = document.getElementById('ag-pac-results');
     if (!r.data.length) { div.style.display = 'none'; return; }
     div.innerHTML = r.data.slice(0,8).map(p =>
@@ -566,6 +575,19 @@ function selecionarPac(id, nome) {
   document.getElementById('ag-pac-search').value   = nome;
   document.getElementById('ag-pac-selected').textContent = `Paciente: ${nome}`;
   document.getElementById('ag-pac-results').style.display = 'none';
+
+  // Pré-preenche convênio padrão do paciente
+  const pac = pacResults.find(p => p.id === id);
+  const selConv = document.getElementById('ag-convenio_id');
+  const hintConv = document.getElementById('ag-convenio-hint');
+  if (pac?.convenio_id) {
+    selConv.value = pac.convenio_id;
+    hintConv.textContent = `Convênio padrão do paciente: ${pac.convenio_nome || pac.convenio_id}`;
+    hintConv.style.display = '';
+  } else {
+    selConv.value = '';
+    hintConv.style.display = 'none';
+  }
 }
 
 // ---- Buscar slots ----
@@ -609,6 +631,7 @@ async function enviarAgendamento(forcar = false) {
     toast('Preencha todos os campos e selecione um horário.', 'error'); return;
   }
 
+  const convId = document.getElementById('ag-convenio_id').value;
   const body = {
     paciente_id:  parseInt(pacId),
     psicologa_id: parseInt(psi),
@@ -617,6 +640,7 @@ async function enviarAgendamento(forcar = false) {
     inicio,
     origem: 'painel',
   };
+  if (convId) body.convenio_id = parseInt(convId);
   if (forcar) body.forcar = true;
 
   const r = await post('/sessoes/index.php', body);
@@ -667,6 +691,7 @@ function abrirModalAgendar() {
   document.getElementById('form-agendar').reset();
   document.getElementById('ag-pac-selected').textContent = '';
   document.getElementById('ag-paciente_id').value = '';
+  document.getElementById('ag-convenio-hint').style.display = 'none';
   document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
   document.getElementById('btn-confirmar-ag').disabled = true;
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
@@ -747,10 +772,21 @@ document.getElementById('form-bloqueio').addEventListener('submit', async (e) =>
   }
 });
 
+// ---- Convênios ----
+async function carregarConveniosAgenda() {
+  const r = await get('/convenios/index.php?ativo=1');
+  if (!r?.ok) return;
+  const sel = document.getElementById('ag-convenio_id');
+  r.data.forEach(c => {
+    sel.innerHTML += `<option value="${c.id}">${c.nome}</option>`;
+  });
+}
+
 // ---- Init ----
 atualizarLabelSemana();
 carregarPsicologas();
 carregarTipos();
+carregarConveniosAgenda();
 JS;
 include __DIR__ . '/../components/layout_end.php';
 ?>

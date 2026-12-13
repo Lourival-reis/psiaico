@@ -18,7 +18,12 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-$stmt = $pdo->prepare('SELECT * FROM pacientes WHERE id = ? AND clinica_id = ?');
+$stmt = $pdo->prepare(
+    'SELECT p.*, c.nome AS convenio_nome
+     FROM pacientes p
+     LEFT JOIN convenios c ON c.id = p.convenio_id
+     WHERE p.id = ? AND p.clinica_id = ?'
+);
 $stmt->execute([$id, $clinica_id]);
 $pac = $stmt->fetch();
 if (!$pac) json_error('Paciente não encontrado.', 404);
@@ -50,7 +55,8 @@ if ($method === 'PUT') {
 
     $permitidos_todos = [
         'nome_social', 'apelido', 'cod_pais', 'telefone_whatsapp', 'email',
-        'data_nascimento', 'genero', 'psicologa_id', 'responsavel_nome', 'responsavel_telefone',
+        'data_nascimento', 'genero', 'psicologa_id', 'convenio_id',
+        'responsavel_nome', 'responsavel_telefone',
         'elegivel_social', 'ativo', 'cidade', 'uf'
     ];
     $permitidos_admin = ['nome_registro', 'cpf'];
@@ -60,6 +66,8 @@ if ($method === 'PUT') {
             $campos[] = "$c = ?";
             if (in_array($c, ['elegivel_social', 'ativo'])) {
                 $params[] = (int)(bool)$b[$c];
+            } elseif (in_array($c, ['psicologa_id', 'convenio_id'])) {
+                $params[] = !empty($b[$c]) ? (int)$b[$c] : null;
             } elseif ($c === 'telefone_whatsapp') {
                 $params[] = $b[$c] === '' ? null : preg_replace('/\D/', '', $b[$c]);
             } elseif ($c === 'cod_pais') {
