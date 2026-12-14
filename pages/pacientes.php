@@ -221,6 +221,8 @@ function renderPac(lista) {
         <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();editarPac(${p.id})">Editar</button>
         <a href="${window.APP_BASE||''}/pages/prontuario.php?paciente_id=${p.id}&nome=${encodeURIComponent(p.nome_exibicao)}&psicologa_id=${p.psicologa_id||0}"
            class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Prontuário</a>
+        <a href="${window.APP_BASE||''}/pages/anamnese.php?paciente_id=${p.id}&nome=${encodeURIComponent(p.nome_exibicao)}&psicologa_id=${p.psicologa_id||0}"
+           class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Anamnese</a>
       </td>
     </tr>
   `}).join('');
