@@ -111,6 +111,7 @@ function paciente_para_painel(array $paciente, string $perfil): array {
         'elegivel_social'      => (bool) $paciente['elegivel_social'],
         'ativo'                => (bool) $paciente['ativo'],
         'criado_em'            => $paciente['criado_em'],
+        'foto_path'            => $paciente['foto_path'] ?? null,
     ];
 
     if ($exibe_registro) {

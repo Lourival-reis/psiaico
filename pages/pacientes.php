@@ -26,6 +26,7 @@ include __DIR__ . '/../components/layout.php';
     <table class="table">
       <thead>
         <tr>
+          <th style="width:40px;"></th>
           <th>Nome</th>
           <th>Telefone</th>
           <th>E-mail</th>
@@ -36,7 +37,7 @@ include __DIR__ . '/../components/layout.php';
         </tr>
       </thead>
       <tbody id="tbody-pac">
-        <tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Carregando…</td></tr>
+        <tr><td colspan="8" style="text-align:center;color:var(--text-muted);">Carregando…</td></tr>
       </tbody>
     </table>
   </div>
@@ -52,6 +53,20 @@ include __DIR__ . '/../components/layout.php';
     <form id="form-pac">
       <div class="modal-body">
         <input type="hidden" id="pac-id">
+        <!-- Foto do paciente -->
+        <div class="form-group" style="display:flex;align-items:center;gap:1rem;margin-bottom:1rem;">
+          <div id="pac-foto-wrap" style="width:64px;height:64px;border-radius:50%;overflow:hidden;background:var(--surface-hover);border:2px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <span id="pac-foto-iniciais" style="font-size:1.3rem;font-weight:600;color:var(--text-secondary);"></span>
+            <img id="pac-foto-img" src="" alt="Foto" style="display:none;width:100%;height:100%;object-fit:cover;">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:.35rem;">
+            <label class="btn btn-sm btn-outline" style="cursor:pointer;width:fit-content;">
+              Trocar foto
+              <input type="file" id="input-foto-pac" accept="image/jpeg,image/png,image/webp" style="display:none;">
+            </label>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-remover-foto" style="display:none;" onclick="removerFotoPac()">Remover foto</button>
+          </div>
+        </div>
         <div class="form-group">
           <label class="form-label">Nome de Registro *</label>
           <input type="text" class="form-control" id="pac-nome_registro" required>
@@ -150,6 +165,48 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- Modal Gerar Atestado -->
+<div class="modal-overlay" id="modal-atestado">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Gerar Atestado</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-atestado')">✕</button>
+    </div>
+    <form id="form-atestado">
+      <div class="modal-body">
+        <input type="hidden" id="at-pac-id">
+        <input type="hidden" id="at-sessao-id">
+        <div class="form-group">
+          <label class="form-label">Tipo</label>
+          <select class="form-control" id="at-tipo">
+            <option value="comparecimento">Comparecimento</option>
+            <option value="encaminhamento">Encaminhamento</option>
+            <option value="outro">Outro</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Data de Atendimento *</label>
+          <input type="date" class="form-control" id="at-data" required>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+          <div class="form-group">
+            <label class="form-label">Hora início</label>
+            <input type="time" class="form-control" id="at-hora-ini">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Hora fim</label>
+            <input type="time" class="form-control" id="at-hora-fim">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-atestado')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Gerar Atestado</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <?php
 $inline_js = <<<'JS'
 let pacList     = [];
@@ -198,16 +255,26 @@ async function carregarPac(q = '', psiId = '') {
   renderPac(pacList);
 }
 
+function _avatarHtml(p) {
+  const base = window.APP_BASE || '';
+  if (p.foto_path) {
+    return `<img src="${base}/${p.foto_path}" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:1px solid var(--border);">`;
+  }
+  const iniciais = (p.nome_exibicao || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  return `<div style="width:32px;height:32px;border-radius:50%;background:var(--primary-light,#e0e7ff);display:inline-flex;align-items:center;justify-content:center;font-size:.72rem;font-weight:600;color:var(--primary,#4f46e5);">${iniciais}</div>`;
+}
+
 function renderPac(lista) {
   const tbody = document.getElementById('tbody-pac');
   if (!lista.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Nenhum paciente encontrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);">Nenhum paciente encontrado.</td></tr>';
     return;
   }
   tbody.innerHTML = lista.map(p => {
     const cidadeUf = [p.cidade, p.uf].filter(Boolean).join('/') || '—';
     return `
     <tr style="cursor:pointer;" onclick="verPaciente(${p.id})">
+      <td style="text-align:center;padding:.4rem .5rem;">${_avatarHtml(p)}</td>
       <td>
         <strong>${p.nome_exibicao}</strong>${p.nome_tratamento !== p.nome_exibicao ? `<br><small style="color:var(--text-muted)">${p.nome_tratamento}</small>` : ''}
         <br><small style="color:var(--text-muted);font-size:.72rem;">#${p.id}</small>
@@ -223,6 +290,7 @@ function renderPac(lista) {
            class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Prontuário</a>
         <a href="${window.APP_BASE||''}/pages/anamnese.php?paciente_id=${p.id}&nome=${encodeURIComponent(p.nome_exibicao)}&psicologa_id=${p.psicologa_id||0}"
            class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Anamnese</a>
+        <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();abrirAtestado(${p.id})" style="margin-left:.25rem;">Atestado</button>
       </td>
     </tr>
   `}).join('');
@@ -256,6 +324,9 @@ async function editarPac(id) {
   document.getElementById('modal-pac-title').textContent       = 'Editar Paciente';
   document.getElementById('btn-excluir-pac').style.display      = 'inline-flex';
 
+  // Foto
+  _atualizarFotoModal(p);
+
   // Show/hide nome_registro based on perfil
   const perfil = Auth.user?.perfil;
   const grpReg = document.getElementById('pac-nome_registro').closest('.form-group');
@@ -268,12 +339,125 @@ async function editarPac(id) {
   openModal('modal-pac');
 }
 
+// ── Foto do paciente ──────────────────────────────────────────────────────────
+function _atualizarFotoModal(p) {
+  const base    = window.APP_BASE || '';
+  const img     = document.getElementById('pac-foto-img');
+  const inicias = document.getElementById('pac-foto-iniciais');
+  const btnRem  = document.getElementById('btn-remover-foto');
+  if (p.foto_path) {
+    img.src = base + '/' + p.foto_path;
+    img.style.display = '';
+    inicias.style.display = 'none';
+    btnRem.style.display = '';
+  } else {
+    img.style.display = 'none';
+    img.src = '';
+    const ini = (p.nome_exibicao || '?').split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
+    inicias.textContent = ini;
+    inicias.style.display = '';
+    btnRem.style.display = 'none';
+  }
+}
+
+document.getElementById('input-foto-pac').addEventListener('change', async (e) => {
+  const id   = document.getElementById('pac-id').value;
+  const file = e.target.files[0];
+  if (!id || !file) return;
+  const fd = new FormData();
+  fd.append('foto', file);
+  const res = await fetch((window.APP_BASE || '') + `/api/pacientes/foto.php?paciente_id=${id}`, {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + (Auth.token || '') },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  e.target.value = '';
+  if (data?.ok) {
+    const img = document.getElementById('pac-foto-img');
+    img.src = data.data.foto_url;
+    img.style.display = '';
+    document.getElementById('pac-foto-iniciais').style.display = 'none';
+    document.getElementById('btn-remover-foto').style.display = '';
+    toast('Foto atualizada.', 'success');
+    carregarPac(
+      document.getElementById('search-pac').value,
+      document.getElementById('filter-psi').value
+    );
+  } else {
+    toast(data?.message || 'Erro ao enviar foto.', 'error');
+  }
+});
+
+async function removerFotoPac() {
+  const id = document.getElementById('pac-id').value;
+  if (!id) return;
+  const res = await fetch((window.APP_BASE || '') + `/api/pacientes/foto.php?paciente_id=${id}`, {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + (Auth.token || '') },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data?.ok) {
+    document.getElementById('pac-foto-img').style.display = 'none';
+    document.getElementById('pac-foto-img').src = '';
+    document.getElementById('btn-remover-foto').style.display = 'none';
+    document.getElementById('pac-foto-iniciais').style.display = '';
+    toast('Foto removida.', 'success');
+    carregarPac(
+      document.getElementById('search-pac').value,
+      document.getElementById('filter-psi').value
+    );
+  } else {
+    toast(data?.message || 'Erro ao remover foto.', 'error');
+  }
+}
+
+// ── Atestado ──────────────────────────────────────────────────────────────────
+function abrirAtestado(pacId) {
+  document.getElementById('at-pac-id').value  = pacId;
+  document.getElementById('at-sessao-id').value = '';
+  document.getElementById('at-tipo').value    = 'comparecimento';
+  // Data padrão = hoje
+  const hoje = new Date().toISOString().slice(0, 10);
+  document.getElementById('at-data').value    = hoje;
+  document.getElementById('at-hora-ini').value = '';
+  document.getElementById('at-hora-fim').value = '';
+  openModal('modal-atestado');
+}
+
+document.getElementById('form-atestado').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    paciente_id:      parseInt(document.getElementById('at-pac-id').value),
+    tipo:             document.getElementById('at-tipo').value,
+    data_atendimento: document.getElementById('at-data').value,
+    hora_inicio:      document.getElementById('at-hora-ini').value || null,
+    hora_fim:         document.getElementById('at-hora-fim').value || null,
+  };
+  const sessaoId = document.getElementById('at-sessao-id').value;
+  if (sessaoId) body.sessao_id = parseInt(sessaoId);
+
+  const r = await post('/atestados/index.php', body);
+  if (r?.ok) {
+    closeModal('modal-atestado');
+    window.location.href = (window.APP_BASE || '') + '/pages/atestado.php?id=' + r.data.id;
+  } else {
+    toast(r?.message || 'Erro ao gerar atestado.', 'error');
+  }
+});
+
 function abrirModalNovo() {
   document.getElementById('pac-id').value = '';
   document.getElementById('form-pac').reset();
   document.getElementById('modal-pac-title').textContent  = 'Novo Paciente';
   document.getElementById('btn-excluir-pac').style.display = 'none';
   document.getElementById('pac-nome_registro').closest('.form-group').style.display = '';
+  // Limpa foto
+  document.getElementById('pac-foto-img').style.display = 'none';
+  document.getElementById('pac-foto-img').src = '';
+  document.getElementById('pac-foto-iniciais').textContent = '?';
+  document.getElementById('pac-foto-iniciais').style.display = '';
+  document.getElementById('btn-remover-foto').style.display = 'none';
   // Pré-preenche com defaults da clínica
   document.getElementById('pac-cod_pais').value = cfgClinica.fone_cod_pais_padrao || '55';
   openModal('modal-pac');

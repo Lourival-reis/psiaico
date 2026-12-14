@@ -35,6 +35,29 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- ── Logo da Clínica ─────────────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Logo da Clínica</span>
+  </div>
+  <p style="margin:.75rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    Usada em atestados e documentos impressos. Formatos aceitos: JPG, PNG, WebP. Tamanho máximo: 2 MB.
+  </p>
+  <div style="display:flex;gap:1.5rem;align-items:flex-start;flex-wrap:wrap;margin-bottom:1rem;">
+    <div id="logo-preview-wrap" style="width:160px;height:90px;border:1px dashed var(--border);border-radius:var(--radius);display:flex;align-items:center;justify-content:center;overflow:hidden;background:#f9fafb;">
+      <span id="logo-placeholder" style="font-size:.8rem;color:var(--text-muted);">Sem logo</span>
+      <img id="logo-img" src="" alt="Logo" style="display:none;max-width:100%;max-height:100%;object-fit:contain;">
+    </div>
+    <div style="display:flex;flex-direction:column;gap:.5rem;">
+      <label class="btn btn-outline" style="cursor:pointer;">
+        Alterar Logo
+        <input type="file" id="input-logo" accept="image/jpeg,image/png,image/webp" style="display:none;">
+      </label>
+      <button class="btn btn-ghost btn-sm" id="btn-remover-logo" style="display:none;" onclick="removerLogo()">Remover logo</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Google Calendar / Meet ─────────────────────────────────────────────── -->
 <div class="card" style="margin-bottom:1.5rem;">
   <div class="card-header">
@@ -205,6 +228,69 @@ async function desconectarGoogle() {
 }
 
 document.addEventListener('DOMContentLoaded', carregar);
+
+// ── Logo ───────────────────────────────────────────────────────────────────────
+function _exibirLogo(url) {
+  const img  = document.getElementById('logo-img');
+  const ph   = document.getElementById('logo-placeholder');
+  const btn  = document.getElementById('btn-remover-logo');
+  if (url) {
+    img.src = url;
+    img.style.display = '';
+    ph.style.display  = 'none';
+    btn.style.display = '';
+  } else {
+    img.style.display = 'none';
+    ph.style.display  = '';
+    btn.style.display = 'none';
+  }
+}
+
+// Carrega logo ao iniciar (via configurações)
+async function carregarLogo() {
+  const res = await get('/configuracoes/index.php');
+  if (!res?.ok) return;
+  const cfg = Object.fromEntries(res.data.map(r => [r.chave, r.valor]));
+  if (cfg.logo_path) {
+    _exibirLogo((window.APP_BASE || '') + '/' + cfg.logo_path);
+  }
+}
+carregarLogo();
+
+document.getElementById('input-logo').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('logo', file);
+  const res = await fetch((window.APP_BASE || '') + '/api/clinica/logo.php', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + (Auth.token || '') },
+    body: fd,
+  });
+  const data = await res.json().catch(() => ({}));
+  e.target.value = '';
+  if (data?.ok) {
+    _exibirLogo(data.data.logo_url);
+    toast('Logo atualizado com sucesso.', 'success');
+  } else {
+    toast(data?.message || 'Erro ao enviar logo.', 'error');
+  }
+});
+
+async function removerLogo() {
+  if (!confirm('Remover logo da clínica?')) return;
+  const res = await fetch((window.APP_BASE || '') + '/api/clinica/logo.php', {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + (Auth.token || '') },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data?.ok) {
+    _exibirLogo('');
+    toast('Logo removido.', 'success');
+  } else {
+    toast(data?.message || 'Erro ao remover logo.', 'error');
+  }
+}
 </script>
 
 <?php include __DIR__ . '/../components/layout_end.php'; ?>

@@ -11,7 +11,12 @@ includes/config.php
 logs/
 
 # Uploads de pacientes/documentos (dados sensíveis)
-uploads/
+# Ignora tudo dentro de uploads, exceto os .gitkeep para manter a estrutura
+uploads/**
+!uploads/pacientes/
+!uploads/pacientes/.gitkeep
+!uploads/clinica/
+!uploads/clinica/.gitkeep
 
 # SO e IDE
 .DS_Store
