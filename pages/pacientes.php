@@ -217,8 +217,10 @@ function renderPac(lista) {
       <td>${cidadeUf}</td>
       <td>${psiMap[p.psicologa_id] || '—'}</td>
       <td>${p.ativo ? '<span class="badge badge-green">Ativo</span>' : '<span class="badge badge-gray">Inativo</span>'}</td>
-      <td>
+      <td style="white-space:nowrap;">
         <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();editarPac(${p.id})">Editar</button>
+        <a href="${window.APP_BASE||''}/pages/prontuario.php?paciente_id=${p.id}&nome=${encodeURIComponent(p.nome_exibicao)}"
+           class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Prontuário</a>
       </td>
     </tr>
   `}).join('');

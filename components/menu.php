@@ -15,6 +15,7 @@ $menus = [
     'psicologa' => [
         ['label' => 'Dashboard',    'href' => 'dashboard',    'icon' => 'home'],
         ['label' => 'Minha Agenda', 'href' => 'agenda',       'icon' => 'calendar'],
+        ['label' => 'Prontuários',  'href' => 'pacientes',    'icon' => 'file-text'],
         ['label' => 'Bloqueios',    'href' => 'bloqueios',    'icon' => 'slash'],
     ],
     'financeiro' => [
