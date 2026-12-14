@@ -44,13 +44,21 @@ if ($method === 'POST') {
     if (empty($b['paciente_id'])) json_error('paciente_id obrigatório.', 400);
     if (empty($b['texto']))       json_error('texto obrigatório.', 400);
 
-    // Determina psicologa_id — admin pode passar explicitamente
+    // Determina psicologa_id
     if ($perfil === 'psicologa' && $psi_id) {
         $psicologa_id = (int)$psi_id;
     } elseif (!empty($b['psicologa_id'])) {
         $psicologa_id = (int)$b['psicologa_id'];
     } else {
-        json_error('psicologa_id obrigatório para admin.', 400);
+        // Fallback: usa o profissional vinculado ao paciente
+        $stmtPsi = $pdo->prepare('SELECT psicologa_id FROM pacientes WHERE id = ? AND clinica_id = ?');
+        $stmtPsi->execute([(int)$b['paciente_id'], $clinica_id]);
+        $pacRow = $stmtPsi->fetch();
+        if (!empty($pacRow['psicologa_id'])) {
+            $psicologa_id = (int)$pacRow['psicologa_id'];
+        } else {
+            json_error('Nenhum profissional vinculado ao paciente. Selecione um profissional.', 400);
+        }
     }
 
     $paciente_id = (int)$b['paciente_id'];

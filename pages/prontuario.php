@@ -63,6 +63,14 @@ include __DIR__ . '/../components/layout.php';
         </div>
       </div>
 
+      <!-- Profissional (só admin) -->
+      <div class="form-group" id="grp-psicologa" style="display:none;">
+        <label class="form-label">Profissional</label>
+        <select class="form-control" id="pront-psicologa_id">
+          <option value="">— Selecione —</option>
+        </select>
+      </div>
+
       <!-- Texto transcrito / digitado -->
       <div class="form-group">
         <label class="form-label">Registro <span style="color:var(--text-muted);font-weight:400;">(edite após transcrição ou escreva diretamente)</span></label>
@@ -101,14 +109,15 @@ include __DIR__ . '/../components/layout.php';
 <?php
 $inline_js = <<<'JS'
 // ---- Estado ----
-const params      = new URLSearchParams(location.search);
-const pacienteId  = parseInt(params.get('paciente_id') || '0');
-const pacNome     = decodeURIComponent(params.get('nome') || 'Paciente');
-let   registros   = [];
-let   verAtual    = null;
-let   mediaRec    = null;
-let   gravando    = false;
-let   chunksAudio = [];
+const params         = new URLSearchParams(location.search);
+const pacienteId     = parseInt(params.get('paciente_id') || '0');
+const pacNome        = decodeURIComponent(params.get('nome') || 'Paciente');
+const psiVinculadoId = parseInt(params.get('psicologa_id') || '0'); // passado na URL
+let   registros      = [];
+let   verAtual       = null;
+let   mediaRec       = null;
+let   gravando       = false;
+let   chunksAudio    = [];
 
 if (!pacienteId) {
   document.getElementById('tbody-pront').innerHTML =
@@ -117,6 +126,23 @@ if (!pacienteId) {
   document.getElementById('pront-titulo').textContent = 'Prontuário — ' + pacNome;
   document.getElementById('pront-sub').textContent    = 'Registros clínicos';
   carregar();
+  inicializarPerfil();
+}
+
+async function inicializarPerfil() {
+  const perfil = Auth.user?.perfil;
+  if (perfil !== 'admin') return; // psicóloga não precisa do select
+
+  // Carrega profissionais e mostra o select
+  const r = await get('/psicologas/index.php?ativo=1');
+  if (!r?.ok) return;
+  const sel = document.getElementById('pront-psicologa_id');
+  r.data.forEach(p => {
+    sel.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
+  });
+  // Pré-seleciona o profissional vinculado ao paciente (vindo da URL)
+  if (psiVinculadoId) sel.value = psiVinculadoId;
+  document.getElementById('grp-psicologa').style.display = '';
 }
 
 // ---- Listar ----
@@ -197,9 +223,13 @@ async function salvarPront() {
   const btn = document.getElementById('btn-salvar-pront');
   btn.disabled = true;
 
+  const body = { paciente_id: pacienteId, texto };
+  const selPsi = document.getElementById('pront-psicologa_id');
+  if (selPsi && selPsi.value) body.psicologa_id = parseInt(selPsi.value);
+
   const r = id
     ? await put('/prontuarios/item.php?id=' + id, { texto })
-    : await post('/prontuarios/index.php', { paciente_id: pacienteId, texto });
+    : await post('/prontuarios/index.php', body);
 
   btn.disabled = false;
   if (r?.ok) {
