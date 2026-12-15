@@ -40,8 +40,11 @@ include __DIR__ . '/../components/layout.php';
   gap: 16px;
 }
 .decl-header-logo img {
-  max-height: 60px;
-  max-width: 140px;
+  min-height: 88px;   /* nunca menor que o QR code (88 × 88 px) */
+  max-height: 140px;
+  max-width: 220px;
+  width: auto;
+  height: auto;
   object-fit: contain;
 }
 .decl-header-text h2 {
