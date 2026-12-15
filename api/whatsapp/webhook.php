@@ -113,14 +113,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (($cfg['wa_ativo'] ?? '0') !== '1') continue;
 
             foreach ($value['messages'] ?? [] as $msg) {
-                // Por enquanto apenas mensagens de texto
-                if (($msg['type'] ?? '') !== 'text') continue;
+                $tipo_msg   = $msg['type'] ?? '';
+                $from       = $msg['from'] ?? '';
+                $message_id = $msg['id']   ?? '';
 
-                $from       = $msg['from']          ?? '';
-                $message_id = $msg['id']             ?? '';
-                $texto      = $msg['text']['body']   ?? '';
+                // Aceita texto e áudio (mensagem de voz)
+                if (!in_array($tipo_msg, ['text', 'audio'], true)) continue;
+                if (!$from) continue;
 
-                if (!$from || !$texto) continue;
+                // Extrai ou transcreve o texto
+                if ($tipo_msg === 'text') {
+                    $texto = $msg['text']['body'] ?? '';
+                } else {
+                    // Áudio: baixa e transcreve via Whisper
+                    $media_id = $msg['audio']['id'] ?? '';
+                    if (!$media_id) continue;
+                    $texto = wa_transcrever_audio($media_id, $clinica_id);
+                    if (!$texto) {
+                        _wa_log('Audio sem transcrição', ['media_id' => $media_id, 'from' => $from]);
+                        // Avisa o paciente que não conseguiu processar
+                        wa_send_text($from, 'Desculpe, não consegui processar o áudio. Pode enviar sua mensagem por texto? 🙏', $clinica_id);
+                        continue;
+                    }
+                    _wa_log('Audio transcrito', ['from' => $from, 'texto' => substr($texto, 0, 100)]);
+                }
+
+                if (!$texto) continue;
 
                 // Deduplicação — evita processar a mesma mensagem duas vezes
                 if (_wa_ja_processada($message_id)) continue;
