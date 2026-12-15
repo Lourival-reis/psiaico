@@ -165,11 +165,11 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
-<!-- Modal Gerar Atestado -->
+<!-- Modal Gerar Declaração -->
 <div class="modal-overlay" id="modal-atestado">
   <div class="modal" style="max-width:440px;">
     <div class="modal-header">
-      <h2 class="modal-title">Gerar Atestado</h2>
+      <h2 class="modal-title">Gerar Declaração</h2>
       <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-atestado')">✕</button>
     </div>
     <form id="form-atestado">
@@ -179,10 +179,23 @@ include __DIR__ . '/../components/layout.php';
         <div class="form-group">
           <label class="form-label">Tipo</label>
           <select class="form-control" id="at-tipo">
-            <option value="comparecimento">Comparecimento</option>
-            <option value="encaminhamento">Encaminhamento</option>
-            <option value="outro">Outro</option>
+            <option value="comparecimento">Declaração de Comparecimento</option>
+            <option value="encaminhamento">Declaração de Encaminhamento</option>
+            <option value="outro">Declaração (outro)</option>
           </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Finalidade</label>
+          <input type="text" class="form-control" id="at-finalidade"
+                 list="at-finalidade-list"
+                 placeholder="Ex.: comprovação trabalhista, escolar…">
+          <datalist id="at-finalidade-list">
+            <option value="comprovação trabalhista">
+            <option value="comprovação escolar">
+            <option value="comprovação perante plano de saúde">
+            <option value="os fins que se fizerem necessários">
+          </datalist>
+          <div class="form-hint">Será inserida no texto: "para fins de <em>finalidade</em>".</div>
         </div>
         <div class="form-group">
           <label class="form-label">Data de Atendimento *</label>
@@ -201,7 +214,7 @@ include __DIR__ . '/../components/layout.php';
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeModal('modal-atestado')">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Gerar Atestado</button>
+        <button type="submit" class="btn btn-primary">Gerar Declaração</button>
       </div>
     </form>
   </div>
@@ -290,7 +303,7 @@ function renderPac(lista) {
            class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Prontuário</a>
         <a href="${window.APP_BASE||''}/pages/anamnese.php?paciente_id=${p.id}&nome=${encodeURIComponent(p.nome_exibicao)}&psicologa_id=${p.psicologa_id||0}"
            class="btn btn-sm btn-ghost" onclick="event.stopPropagation();" style="margin-left:.25rem;">Anamnese</a>
-        <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();abrirAtestado(${p.id})" style="margin-left:.25rem;">Atestado</button>
+        <button class="btn btn-sm btn-ghost" onclick="event.stopPropagation();abrirAtestado(${p.id})" style="margin-left:.25rem;">Declaração</button>
       </td>
     </tr>
   `}).join('');
@@ -412,16 +425,17 @@ async function removerFotoPac() {
   }
 }
 
-// ── Atestado ──────────────────────────────────────────────────────────────────
+// ── Declaração ────────────────────────────────────────────────────────────────
 function abrirAtestado(pacId) {
-  document.getElementById('at-pac-id').value  = pacId;
-  document.getElementById('at-sessao-id').value = '';
-  document.getElementById('at-tipo').value    = 'comparecimento';
+  document.getElementById('at-pac-id').value     = pacId;
+  document.getElementById('at-sessao-id').value  = '';
+  document.getElementById('at-tipo').value       = 'comparecimento';
+  document.getElementById('at-finalidade').value = '';
   // Data padrão = hoje
   const hoje = new Date().toISOString().slice(0, 10);
-  document.getElementById('at-data').value    = hoje;
-  document.getElementById('at-hora-ini').value = '';
-  document.getElementById('at-hora-fim').value = '';
+  document.getElementById('at-data').value       = hoje;
+  document.getElementById('at-hora-ini').value   = '';
+  document.getElementById('at-hora-fim').value   = '';
   openModal('modal-atestado');
 }
 
@@ -430,6 +444,7 @@ document.getElementById('form-atestado').addEventListener('submit', async (e) =>
   const body = {
     paciente_id:      parseInt(document.getElementById('at-pac-id').value),
     tipo:             document.getElementById('at-tipo').value,
+    finalidade:       document.getElementById('at-finalidade').value.trim() || null,
     data_atendimento: document.getElementById('at-data').value,
     hora_inicio:      document.getElementById('at-hora-ini').value || null,
     hora_fim:         document.getElementById('at-hora-fim').value || null,

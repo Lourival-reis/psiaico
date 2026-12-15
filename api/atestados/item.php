@@ -65,6 +65,7 @@ $cidade_uf = trim(($cfg['cidade'] ?? '') . (isset($cfg['uf']) && $cfg['uf'] ? '/
 json_ok([
     'id'                => $atestado['id'],
     'tipo'              => $atestado['tipo'],
+    'finalidade'        => $atestado['finalidade'] ?? '',
     'data_atendimento'  => $atestado['data_atendimento'],
     'hora_inicio'       => $atestado['hora_inicio'],
     'hora_fim'          => $atestado['hora_fim'],

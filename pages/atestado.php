@@ -1,156 +1,204 @@
 <?php
-$titulo       = 'Atestado';
+$titulo       = 'Declaração';
 $pagina_atual = 'atestado';
 include __DIR__ . '/../components/layout.php';
 ?>
 
 <style>
-/* ── Estilos específicos da tela de atestado ──────────────────────────── */
-.atestado-actions {
+/* ── Ações ────────────────────────────────────────────────────────────── */
+.decl-actions {
   display: flex;
   gap: .75rem;
   margin-bottom: 1.5rem;
   flex-wrap: wrap;
 }
-#atestado-print {
+
+/* ── Folha A4 ─────────────────────────────────────────────────────────── */
+#declaracao-print {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 3rem 3.5rem;
-  max-width: 760px;
+  padding: 25mm 20mm;
+  max-width: 210mm;
   margin: 0 auto;
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 1rem;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
   line-height: 1.6;
-  color: #111;
+  color: #1a1a1a;
+  box-sizing: border-box;
 }
-.at-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 2rem;
-  gap: 1rem;
-}
-.at-logo {
-  flex: 1;
-  display: flex;
-  align-items: center;
-}
-.at-logo img {
-  min-height: 96px;
-  max-height: 140px;
-  max-width: 280px;
-  width: auto;
-  object-fit: contain;
-}
-.at-logo-placeholder {
-  width: 120px;
-  height: 96px;
-  background: #f3f4f6;
-  border: 1px dashed #d1d5db;
-  border-radius: 4px;
+
+/* Cabeçalho da clínica */
+.decl-header {
+  text-align: center;
+  border-bottom: 1px solid #d1d5db;
+  padding-bottom: 14px;
+  margin-bottom: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: .75rem;
-  color: #9ca3af;
+  gap: 16px;
 }
-#at-qrcode {
-  flex-shrink: 0;
+.decl-header-logo img {
+  max-height: 60px;
+  max-width: 140px;
+  object-fit: contain;
 }
-.at-titulo {
-  text-align: center;
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: .08em;
+.decl-header-text h2 {
+  margin: 0;
+  font-size: 16px;
+  color: #2C4A52;
   text-transform: uppercase;
-  margin: 1.5rem 0 1.5rem;
-  border-top: 2px solid #111;
-  border-bottom: 2px solid #111;
-  padding: .4rem 0;
+  letter-spacing: .5px;
 }
-.at-corpo {
-  margin-bottom: 2rem;
+.decl-header-text p {
+  margin: 4px 0 0 0;
+  font-size: 11px;
+  color: #555;
+}
+
+/* Título normativo */
+.decl-titulo {
+  text-align: center;
+  font-size: 18px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin: 30px 0 36px;
+  text-transform: uppercase;
+}
+
+/* Corpo */
+.decl-corpo {
+  font-size: 14px;
   text-align: justify;
+  margin-bottom: 40px;
 }
-.at-data-local {
-  margin-bottom: 2.5rem;
+
+/* Local e data */
+.decl-local-data {
+  text-align: right;
+  font-size: 13px;
+  margin-bottom: 50px;
 }
-.at-assinatura {
-  margin-top: 3rem;
+
+/* Bloco de assinatura */
+.decl-assinatura-wrapper {
+  margin-top: 30px;
+  page-break-inside: avoid;
+}
+.decl-assinatura-box {
+  border: 1px solid #333;
+  padding: 8px 12px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: .2rem;
+  gap: 12px;
+  align-items: center;
+  background: #fff;
+  box-sizing: border-box;
 }
-.at-assinatura-linha {
-  border-top: 1px solid #111;
-  width: 280px;
-  margin-bottom: .3rem;
+.decl-assinatura-texto {
+  flex: 1;
+  min-width: 0;
 }
-.at-rodape {
-  margin-top: 2.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid #d1d5db;
-  font-size: .82rem;
-  color: #6b7280;
+.decl-assinatura-legal {
+  margin: 0 0 6px 0;
+  font-size: 9.5px;
+  line-height: 1.35;
+  font-style: italic;
+  color: #111;
 }
-.at-verify {
-  margin-top: 1rem;
-  font-size: .78rem;
-  color: #9ca3af;
+.decl-assinatura-meta {
+  margin: 0;
+  font-size: 9px;
+  color: #222;
+  font-family: 'Courier New', Courier, monospace;
   word-break: break-all;
 }
+.decl-assinatura-qr {
+  flex-shrink: 0;
+  width: 100px;
+  text-align: center;
+}
+.decl-profissional {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #000;
+  letter-spacing: .3px;
+}
+.decl-validacao {
+  margin-top: 10px;
+  font-size: 9px;
+  color: #666;
+  text-align: center;
+}
+
 /* ── Print ────────────────────────────────────────────────────────────── */
 @media print {
-  .sidebar, .topbar, .atestado-actions, #toast-container { display: none !important; }
+  .sidebar, .topbar, .decl-actions, #toast-container { display: none !important; }
   .main { padding: 0 !important; margin: 0 !important; }
   .page-body { padding: 0 !important; }
-  #atestado-print {
+  #declaracao-print {
     border: none;
-    padding: 1cm 1.5cm;
+    padding: 25mm 20mm;
     max-width: 100%;
     margin: 0;
     box-shadow: none;
+    page-break-inside: avoid;
   }
   body { background: #fff; }
   .app-wrapper { display: block; }
+  @page { size: A4; margin: 0; }
 }
 </style>
 
-<div class="atestado-actions" id="at-actions">
+<div class="decl-actions" id="decl-actions">
   <button class="btn btn-outline" onclick="history.back()">&#8592; Voltar</button>
   <button class="btn btn-primary" onclick="window.print()">Imprimir / Salvar PDF</button>
 </div>
 
-<div id="atestado-print">
-  <div id="at-loading" style="text-align:center;padding:3rem;color:var(--text-muted);">Carregando atestado…</div>
-  <div id="at-conteudo" style="display:none;">
-    <div class="at-header">
-      <div class="at-logo" id="at-logo-wrap">
-        <div class="at-logo-placeholder">SEM LOGO</div>
+<div id="declaracao-print">
+  <div id="decl-loading" style="text-align:center;padding:3rem;color:var(--text-muted);">Carregando declaração…</div>
+
+  <div id="decl-conteudo" style="display:none;">
+
+    <!-- Cabeçalho da clínica -->
+    <div class="decl-header">
+      <div class="decl-header-logo" id="decl-logo-wrap"></div>
+      <div class="decl-header-text">
+        <h2 id="decl-clinica-nome"></h2>
+        <p id="decl-clinica-info"></p>
       </div>
-      <div id="at-qrcode"></div>
     </div>
 
-    <div class="at-titulo" id="at-titulo-doc">ATESTADO DE COMPARECIMENTO</div>
+    <!-- Título -->
+    <div class="decl-titulo" id="decl-titulo-doc">DECLARAÇÃO DE COMPARECIMENTO</div>
 
-    <div class="at-corpo" id="at-corpo"></div>
+    <!-- Corpo -->
+    <div class="decl-corpo" id="decl-corpo"></div>
 
-    <div class="at-data-local" id="at-data-local"></div>
+    <!-- Local e data -->
+    <div class="decl-local-data" id="decl-local-data"></div>
 
-    <div class="at-assinatura">
-      <div class="at-assinatura-linha"></div>
-      <strong id="at-psi-nome"></strong>
-      <span id="at-psi-crp"></span>
+    <!-- Assinatura eletrônica (Modo B — Lei 14.063/2020 + CFP 06/2019) -->
+    <div class="decl-assinatura-wrapper">
+      <div class="decl-assinatura-box">
+        <div class="decl-assinatura-texto">
+          <p class="decl-assinatura-legal">
+            Documento emitido e assinado eletronicamente nos termos da
+            Lei n&#186; 14.063/2020 e da Resolu&#231;&#227;o CFP n&#186; 06/2019.
+          </p>
+          <p class="decl-assinatura-meta" id="decl-assinatura-meta"></p>
+        </div>
+        <div class="decl-assinatura-qr" id="decl-qrcode"></div>
+      </div>
+
+      <div class="decl-profissional" id="decl-profissional"></div>
+
+      <div class="decl-validacao" id="decl-validacao"></div>
     </div>
 
-    <div class="at-rodape">
-      <div id="at-clinica-info"></div>
-      <div class="at-verify" id="at-verify"></div>
-    </div>
-  </div>
-</div>
+  </div><!-- /decl-conteudo -->
+</div><!-- /declaracao-print -->
 
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 
@@ -167,99 +215,126 @@ function dataExtenso(dataStr) {
   return `${parseInt(dia)} de ${MESES[parseInt(mes) - 1]} de ${ano}`;
 }
 
-function fmtHora(h) {
-  return h ? h.substring(0, 5) : '';
+function fmtHora(h) { return h ? h.substring(0, 5) : ''; }
+
+function fmtDataHora(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())} BRT`;
 }
 
-async function carregarAtestado() {
+function fmtCpf(cpf) {
+  if (!cpf) return '';
+  const c = cpf.replace(/\D/g, '');
+  return c.length === 11
+    ? c.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
+    : cpf;
+}
+
+async function carregarDeclaracao() {
   const params = new URLSearchParams(window.location.search);
   const id = parseInt(params.get('id') || '0');
   if (!id) {
-    document.getElementById('at-loading').textContent = 'ID de atestado não informado.';
+    document.getElementById('decl-loading').textContent = 'ID não informado.';
     return;
   }
 
   const r = await get(`/atestados/item.php?id=${id}`);
   if (!r?.ok) {
-    document.getElementById('at-loading').textContent = r?.message || 'Erro ao carregar atestado.';
+    document.getElementById('decl-loading').textContent = r?.message || 'Erro ao carregar declaração.';
     return;
   }
 
   const d = r.data;
 
-  // Título conforme tipo
+  // ── Título ────────────────────────────────────────────────────────────
   const titulos = {
-    comparecimento:  'ATESTADO DE COMPARECIMENTO',
-    encaminhamento:  'ATESTADO DE ENCAMINHAMENTO',
-    outro:           'ATESTADO',
+    comparecimento: 'DECLARAÇÃO DE COMPARECIMENTO',
+    encaminhamento: 'DECLARAÇÃO DE ENCAMINHAMENTO',
+    outro:          'DECLARAÇÃO',
   };
-  document.getElementById('at-titulo-doc').textContent = titulos[d.tipo] || 'ATESTADO';
+  document.getElementById('decl-titulo-doc').textContent = titulos[d.tipo] || 'DECLARAÇÃO';
 
-  // Logo
+  // ── Cabeçalho da clínica ──────────────────────────────────────────────
   if (d.clinica_logo_url) {
-    document.getElementById('at-logo-wrap').innerHTML =
-      `<img src="${d.clinica_logo_url}" alt="Logo ${d.clinica_nome}">`;
+    document.getElementById('decl-logo-wrap').innerHTML =
+      `<img src="${d.clinica_logo_url}" alt="Logo">`;
+  }
+  document.getElementById('decl-clinica-nome').textContent = d.clinica_nome || '';
+  const infoPartes = [d.clinica_endereco, d.clinica_telefone ? 'Tel/WhatsApp: ' + d.clinica_telefone : ''].filter(Boolean);
+  document.getElementById('decl-clinica-info').textContent = infoPartes.join(' • ');
+
+  // ── Corpo ─────────────────────────────────────────────────────────────
+  const nome       = d.paciente_nome || '';
+  const cpf        = fmtCpf(d.paciente_cpf);
+  const data       = dataExtenso(d.data_atendimento);
+  const hIni       = fmtHora(d.hora_inicio);
+  const hFim       = fmtHora(d.hora_fim);
+  const finalidade = d.finalidade || 'os fins que se fizerem necessários';
+
+  let horarioTxt = '';
+  if (hIni && hFim)       horarioTxt = `, no período das <strong>${hIni}</strong> às <strong>${hFim}</strong>`;
+  else if (hIni)          horarioTxt = `, às <strong>${hIni}</strong>`;
+
+  let corpo = '';
+  if (d.tipo === 'comparecimento') {
+    corpo = `Declaro, para fins de <strong>${finalidade}</strong>, que
+      <strong>${nome}</strong>${cpf ? `, inscrito(a) no CPF sob o n&#186; <strong>${cpf}</strong>,` : ''}
+      compareceu a atendimento psicológico nesta clínica no dia <strong>${data}</strong>${horarioTxt}.`;
+  } else if (d.tipo === 'encaminhamento') {
+    corpo = `Declaro que <strong>${nome}</strong>${cpf ? `, inscrito(a) no CPF sob o n&#186; <strong>${cpf}</strong>,` : ''}
+      está sendo encaminhado(a) para atendimento psicológico especializado,
+      conforme avaliação realizada em <strong>${data}</strong>.`;
+  } else {
+    corpo = `Declaro, para fins de <strong>${finalidade}</strong>, que
+      <strong>${nome}</strong>${cpf ? `, inscrito(a) no CPF sob o n&#186; <strong>${cpf}</strong>,` : ''}
+      esteve presente nesta clínica no dia <strong>${data}</strong>${horarioTxt}.`;
   }
 
-  // QR Code
+  document.getElementById('decl-corpo').innerHTML = `<p>${corpo}</p>`;
+
+  // ── Local e data ─────────────────────────────────────────────────────
+  const cidadeUf = d.cidade_uf || d.clinica_nome || '';
+  document.getElementById('decl-local-data').textContent =
+    (cidadeUf ? cidadeUf + ', ' : '') + dataExtenso(d.data_atendimento) + '.';
+
+  // ── Assinatura ───────────────────────────────────────────────────────
+  const hashCurto  = d.hash_verificacao ? d.hash_verificacao.substring(0, 16).toUpperCase() : '';
+  const dataEmissao = fmtDataHora(d.gerado_em);
+
+  document.getElementById('decl-assinatura-meta').textContent =
+    `Autenticado via PsiAiCo por ${d.psicologa_nome}` +
+    (hashCurto ? ` | Código: ${hashCurto}…` : '') +
+    (dataEmissao ? ` | ${dataEmissao}` : '');
+
+  // QR Code dentro da caixa de assinatura
   if (d.verify_url) {
-    new QRCode(document.getElementById('at-qrcode'), {
-      text:   d.verify_url,
-      width:  96,
-      height: 96,
+    new QRCode(document.getElementById('decl-qrcode'), {
+      text:       d.verify_url,
+      width:      88,
+      height:     88,
       colorDark:  '#000000',
       colorLight: '#ffffff',
     });
   }
 
-  // Corpo do texto
-  const nome  = d.paciente_nome  || '';
-  const cpf   = d.paciente_cpf   ? `, portador(a) do CPF ${d.paciente_cpf},` : '';
-  const data  = dataExtenso(d.data_atendimento);
-  const hIni  = fmtHora(d.hora_inicio);
-  const hFim  = fmtHora(d.hora_fim);
-  const horario = (hIni && hFim)
-    ? `, no horário de ${hIni} às ${hFim},`
-    : (hIni ? `, às ${hIni},` : '');
+  // CRP
+  const crpTxt = d.psicologa_crp ? ` - CRP ${d.psicologa_crp}` : '';
+  document.getElementById('decl-profissional').textContent = (d.psicologa_nome || '') + crpTxt;
 
-  let textoCorp = '';
-  if (d.tipo === 'comparecimento') {
-    textoCorp = `Atesto que <strong>${nome}</strong>${cpf} compareceu a esta clínica no dia <strong>${data}</strong>${horario} para atendimento psicológico.`;
-  } else if (d.tipo === 'encaminhamento') {
-    textoCorp = `Atesto que <strong>${nome}</strong>${cpf} está sendo encaminhado(a) para atendimento psicológico especializado, conforme avaliação realizada em <strong>${data}</strong>.`;
-  } else {
-    textoCorp = `Atesto que <strong>${nome}</strong>${cpf} esteve presente nesta clínica em <strong>${data}</strong>${horario} para fins que se fizerem necessários.`;
+  // Rodapé de validação
+  if (d.verify_url) {
+    document.getElementById('decl-validacao').innerHTML =
+      `Verifique a autenticidade em <strong>${d.verify_url}</strong> informando o código <strong>${hashCurto}…</strong>`;
   }
-  textoCorp += `<br><br>Este atestado é emitido a pedido do(a) interessado(a) para os fins que se fizerem necessários.`;
 
-  document.getElementById('at-corpo').innerHTML = `<p>${textoCorp}</p>`;
-
-  // Data e local
-  const cidadeUf = d.cidade_uf || d.clinica_nome || '';
-  const dataHoje  = dataExtenso(d.data_atendimento);
-  document.getElementById('at-data-local').textContent = cidadeUf
-    ? `${cidadeUf}, ${dataHoje}`
-    : dataHoje;
-
-  // Assinatura
-  document.getElementById('at-psi-nome').textContent = d.psicologa_nome || '';
-  document.getElementById('at-psi-crp').textContent  = d.psicologa_crp ? `CRP ${d.psicologa_crp}` : '';
-
-  // Rodapé da clínica
-  const partes = [d.clinica_nome, d.clinica_endereco, d.clinica_telefone].filter(Boolean);
-  document.getElementById('at-clinica-info').textContent = partes.join(' | ');
-
-  // Código de verificação
-  const hashCurto = d.hash_verificacao ? d.hash_verificacao.substring(0, 16) : '';
-  document.getElementById('at-verify').innerHTML =
-    `Código de verificação: <strong>${hashCurto}…</strong><br>Verifique em: ${d.verify_url}`;
-
-  // Exibe conteúdo
-  document.getElementById('at-loading').style.display  = 'none';
-  document.getElementById('at-conteudo').style.display = '';
+  // Exibe
+  document.getElementById('decl-loading').style.display  = 'none';
+  document.getElementById('decl-conteudo').style.display = '';
 }
 
-document.addEventListener('DOMContentLoaded', carregarAtestado);
+document.addEventListener('DOMContentLoaded', carregarDeclaracao);
 JS;
 include __DIR__ . '/../components/layout_end.php';
 ?>

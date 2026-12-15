@@ -80,9 +80,10 @@ if ($method === 'POST') {
         : ((!empty($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . APP_BASE);
     $verify_url = $public_base . '/api/atestados/verificar.php?h=' . $hash;
 
-    $tipo     = in_array($b['tipo'] ?? '', ['comparecimento','encaminhamento','outro'], true)
-                ? $b['tipo']
-                : 'comparecimento';
+    $tipo       = in_array($b['tipo'] ?? '', ['comparecimento','encaminhamento','outro'], true)
+                  ? $b['tipo']
+                  : 'comparecimento';
+    $finalidade = !empty($b['finalidade']) ? trim($b['finalidade']) : null;
     $sessao_id  = !empty($b['sessao_id']) ? (int)$b['sessao_id'] : null;
     $hora_ini   = !empty($b['hora_inicio']) ? $b['hora_inicio'] : null;
     $hora_fim   = !empty($b['hora_fim'])    ? $b['hora_fim']    : null;
@@ -90,9 +91,9 @@ if ($method === 'POST') {
 
     $stmt = $pdo->prepare(
         'INSERT INTO atestados
-            (clinica_id, paciente_id, psicologa_id, sessao_id, tipo, hash_verificacao,
+            (clinica_id, paciente_id, psicologa_id, sessao_id, tipo, finalidade, hash_verificacao,
              data_atendimento, hora_inicio, hora_fim, gerado_em, gerado_por)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)'
     );
     $stmt->execute([
         $clinica_id,
@@ -100,6 +101,7 @@ if ($method === 'POST') {
         $psi_id,
         $sessao_id,
         $tipo,
+        $finalidade,
         $hash,
         $b['data_atendimento'],
         $hora_ini,
