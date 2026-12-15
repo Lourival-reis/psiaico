@@ -16,7 +16,6 @@ $menus = [
         ['label' => 'Dashboard',    'href' => 'dashboard',    'icon' => 'home'],
         ['label' => 'Minha Agenda', 'href' => 'agenda',       'icon' => 'calendar'],
         ['label' => 'Pacientes',    'href' => 'pacientes',    'icon' => 'users'],
-        ['label' => 'Prontuários',  'href' => 'pacientes',    'icon' => 'file-text'],
         ['label' => 'Bloqueios',    'href' => 'bloqueios',    'icon' => 'slash'],
     ],
     'financeiro' => [
@@ -29,7 +28,6 @@ $menus = [
         ['label' => 'Dashboard',    'href' => 'dashboard',   'icon' => 'home'],
         ['label' => 'Agenda',       'href' => 'agenda',      'icon' => 'calendar'],
         ['label' => 'Pacientes',    'href' => 'pacientes',   'icon' => 'users'],
-        ['label' => 'Anamnese',     'href' => 'pacientes',   'icon' => 'clipboard'],
         ['label' => 'Lista Espera', 'href' => 'lista-espera','icon' => 'clock'],
         ['label' => 'Profissionais','href' => 'psicologas',  'icon' => 'user-check'],
         ['label' => 'Usuários',     'href' => 'usuarios',    'icon' => 'lock'],
