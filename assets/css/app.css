@@ -349,6 +349,52 @@ tbody td { padding: 12px 14px; color: var(--text); vertical-align: middle; }
 .btn-icon { padding: 7px; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 
+/* ── Botões de ação com tooltip ───────────────────────────────── */
+.btn-action {
+  position: relative;
+  padding: 6px;
+  line-height: 0;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+  flex-shrink: 0;
+}
+.btn-action:hover {
+  background: var(--surface-hover);
+  color: var(--primary);
+  border-color: var(--border);
+}
+/* Tooltip */
+.btn-action::after {
+  content: attr(data-hint);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: var(--secondary);
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .15s;
+  z-index: 999;
+}
+.btn-action:hover::after { opacity: 1; }
+/* Grupo de ações na tabela */
+.td-actions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  white-space: nowrap;
+}
+
 /* ── Formulários ──────────────────────────────────────────── */
 .form-group  { margin-bottom: 18px; }
 .form-label  {
