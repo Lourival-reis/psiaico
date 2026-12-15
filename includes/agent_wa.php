@@ -80,16 +80,36 @@ function _wa_claude_loop(
             }
             $texto = trim($texto) ?: 'Como posso ajudar?';
 
-            // Salvaguarda: detecta confirmação de agendamento sem chamada real à ferramenta
+            // Rastreia se buscar_sessoes_paciente foi chamada neste loop
+            $ferramentas_chamadas = [];
+            foreach ($messages as $m) {
+                if (!is_array($m['content'] ?? null)) continue;
+                foreach ($m['content'] as $b) {
+                    if (($b['type'] ?? '') === 'tool_use') $ferramentas_chamadas[] = $b['name'];
+                }
+            }
+
+            // Salvaguarda 1: confirmação de agendamento sem criar_agendamento
             $parece_confirmar = preg_match(
                 '/agend(ei|ado|amento)|código\s*(da\s*sess|#)|sess[aã]o\s*(agend|confirm|criada|#\d)/ui',
                 $texto
             );
             if ($parece_confirmar && $sessao_id_gravado === null) {
                 _wa_log_agent('ALERTA: agente tentou confirmar agendamento sem criar_agendamento', ['texto' => substr($texto, 0, 200)]);
-                // Injeta correção e força nova rodada
                 $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
                 $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você confirmou um agendamento mas não chamou a ferramenta criar_agendamento. Nenhuma sessão foi gravada no banco de dados. Chame criar_agendamento agora com os dados corretos antes de responder ao paciente.'];
+                continue;
+            }
+
+            // Salvaguarda 2: citou data/hora de sessão sem chamar buscar_sessoes_paciente
+            $cita_sessao = preg_match(
+                '/\b(dia|às|às|horário|sessão|consulta|agendad[ao])\b.*\b(\d{1,2}[\/\-]\d{1,2}|\d{1,2}h|\d{2}:\d{2})/ui',
+                $texto
+            );
+            if ($cita_sessao && !in_array('buscar_sessoes_paciente', $ferramentas_chamadas, true)) {
+                _wa_log_agent('ALERTA: agente citou data/hora de sessão sem chamar buscar_sessoes_paciente', ['texto' => substr($texto, 0, 200)]);
+                $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
+                $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você citou data ou hora de uma sessão mas não chamou buscar_sessoes_paciente nesta interação. Os dados do histórico podem estar desatualizados. Chame buscar_sessoes_paciente agora e responda com os dados reais do banco.'];
                 continue;
             }
 
@@ -335,6 +355,7 @@ IMPORTANTE — NUNCA faça isso:
 - NUNCA confirme um agendamento sem ter chamado criar_agendamento e recebido um sessao_id válido
 - NUNCA diga que cadastrou um paciente sem ter chamado registrar_paciente e recebido um paciente_id válido
 - Se uma ferramenta retornar erro, informe o paciente do erro — nunca finja que deu certo
+- NUNCA cite data, hora ou detalhes de sessões com base no histórico da conversa — o histórico pode estar desatualizado. Sempre chame buscar_sessoes_paciente primeiro e use EXCLUSIVAMENTE os dados retornados por ela
 
 IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
 1. Chame buscar_paciente_por_telefone usando o NÚMERO DESTA CONVERSA (indicado no topo deste prompt) ANTES de qualquer operação.
@@ -389,6 +410,10 @@ FLUXO SIMPLIFICADO PARA PACIENTE JÁ CADASTRADO COM PROFISSIONAL VINCULADA:
   - Se houver mais de 1: pergunte apenas qual tipo o paciente deseja.
 - Use modalidade 'online' se a profissional só atende online; 'presencial' se só presencial; pergunte apenas se atender ambas.
 - Vá direto para buscar_horarios_disponiveis e apresente os horários disponíveis.
+
+CONSULTA DE SESSÕES (regra obrigatória):
+- Sempre que o paciente perguntar sobre suas sessões agendadas, próxima consulta, data/hora ou qualquer detalhe de agendamento: chame buscar_sessoes_paciente nesta interação e use SOMENTE os dados retornados.
+- Nunca responda com data ou hora que esteja apenas no histórico da conversa.
 
 FLUXO DE CANCELAMENTO:
 - Liste as sessões do paciente → confirme qual cancelar → chame cancelar_sessao.
