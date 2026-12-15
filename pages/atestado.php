@@ -27,18 +27,25 @@ include __DIR__ . '/../components/layout.php';
 .at-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   margin-bottom: 2rem;
   gap: 1rem;
 }
+.at-logo {
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
 .at-logo img {
-  max-height: 80px;
-  max-width: 220px;
+  min-height: 96px;
+  max-height: 140px;
+  max-width: 280px;
+  width: auto;
   object-fit: contain;
 }
 .at-logo-placeholder {
-  width: 100px;
-  height: 60px;
+  width: 120px;
+  height: 96px;
   background: #f3f4f6;
   border: 1px dashed #d1d5db;
   border-radius: 4px;
