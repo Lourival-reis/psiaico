@@ -50,7 +50,10 @@ $stmtCfg->execute([$clinica_id]);
 $cfg = [];
 foreach ($stmtCfg->fetchAll() as $row) $cfg[$row['chave']] = $row['valor'];
 
-$verify_url = APP_BASE . '/api/atestados/verificar.php?h=' . $atestado['hash_verificacao'];
+$public_base = defined('APP_PUBLIC_URL')
+    ? APP_PUBLIC_URL
+    : ((!empty($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . APP_BASE);
+$verify_url = $public_base . '/api/atestados/verificar.php?h=' . $atestado['hash_verificacao'];
 
 // Nome do paciente (nome_social se existir, caso contrário nome_registro)
 $paciente_nome = !empty($atestado['paciente_nome_social'])

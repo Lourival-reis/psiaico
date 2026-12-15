@@ -75,7 +75,10 @@ if ($method === 'POST') {
     // Gera hash único
     $hash = bin2hex(random_bytes(32));
 
-    $verify_url = APP_BASE . '/api/atestados/verificar.php?h=' . $hash;
+    $public_base = defined('APP_PUBLIC_URL')
+        ? APP_PUBLIC_URL
+        : ((!empty($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . APP_BASE);
+    $verify_url = $public_base . '/api/atestados/verificar.php?h=' . $hash;
 
     $tipo     = in_array($b['tipo'] ?? '', ['comparecimento','encaminhamento','outro'], true)
                 ? $b['tipo']
