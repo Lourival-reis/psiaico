@@ -522,12 +522,18 @@ async function carregarPsicologas() {
     sel2.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
     sel3.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
   });
-  // Auto-select if psicologa perfil
+  // Auto-select: perfil psicologa OU única profissional cadastrada
   const user = Auth.user;
   if (user?.perfil === 'psicologa' && user?.psicologa_id) {
     sel1.value = user.psicologa_id;
     sel2.value = user.psicologa_id;
     psiId = String(user.psicologa_id);
+    carregarAgenda();
+  } else if (r.data.length === 1) {
+    sel1.value = r.data[0].id;
+    sel2.value = r.data[0].id;
+    sel3.value = r.data[0].id;
+    psiId = String(r.data[0].id);
     carregarAgenda();
   }
 }
