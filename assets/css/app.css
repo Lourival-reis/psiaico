@@ -352,7 +352,7 @@ tbody td { padding: 12px 14px; color: var(--text); vertical-align: middle; }
 /* ── Botões de ação com tooltip ───────────────────────────────── */
 .btn-action {
   position: relative;
-  padding: 6px;
+  padding: 8px;
   line-height: 0;
   border-radius: var(--radius);
   border: 1px solid transparent;
