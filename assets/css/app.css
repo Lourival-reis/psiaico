@@ -368,24 +368,40 @@ tbody td { padding: 12px 14px; color: var(--text); vertical-align: middle; }
   border-color: var(--border);
 }
 /* Tooltip */
+.btn-action::before,
 .btn-action::after {
-  content: attr(data-hint);
   position: absolute;
-  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
-  white-space: nowrap;
-  background: var(--secondary);
-  color: #fff;
-  font-size: .72rem;
-  font-weight: 500;
-  padding: 3px 8px;
-  border-radius: 4px;
   pointer-events: none;
   opacity: 0;
   transition: opacity .15s;
   z-index: 999;
 }
+/* Balão */
+.btn-action::after {
+  content: attr(data-hint);
+  bottom: calc(100% + 8px);
+  white-space: nowrap;
+  background: #1e293b;
+  color: #fff;
+  font-size: .78rem;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 5px 10px;
+  border-radius: 5px;
+}
+/* Setinha */
+.btn-action::before {
+  content: '';
+  bottom: calc(100% + 2px);
+  width: 0;
+  height: 0;
+  border: 5px solid transparent;
+  border-top-color: #1e293b;
+  border-bottom: none;
+}
+.btn-action:hover::before,
 .btn-action:hover::after { opacity: 1; }
 /* Grupo de ações na tabela */
 .td-actions {
