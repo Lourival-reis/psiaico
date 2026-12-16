@@ -9,6 +9,11 @@ require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/whatsapp.php';
 
+// Fallbacks para constantes novas ainda não presentes no config.php de produção
+if (!defined('META_APP_ID'))     define('META_APP_ID',     '');
+if (!defined('META_APP_SECRET')) define('META_APP_SECRET', '');
+if (!defined('APP_KEY'))         define('APP_KEY',         '');
+
 header('Content-Type: application/json; charset=utf-8');
 
 // Log interno — sem token, sem conteúdo sensível

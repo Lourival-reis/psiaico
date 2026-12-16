@@ -4,6 +4,9 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db.php';
 
+// Fallback para APP_KEY — evita fatal error se config.php de produção ainda não tem a constante
+if (!defined('APP_KEY')) define('APP_KEY', '');
+
 /**
  * Carrega as configurações WhatsApp de uma clínica.
  * Verifica whatsapp_contas (Embedded Signup) e faz merge com configuracoes (legado/agente).

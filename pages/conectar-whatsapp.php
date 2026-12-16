@@ -4,6 +4,10 @@
 // Aceita ?c=<link_token> para identificar qual clínica está conectando.
 require_once __DIR__ . '/../includes/config.php';
 
+// Fallbacks para constantes novas ainda não presentes no config.php de produção
+if (!defined('META_APP_ID'))    define('META_APP_ID',    '');
+if (!defined('META_CONFIG_ID')) define('META_CONFIG_ID', '');
+
 $link_token = preg_replace('/[^a-f0-9]/i', '', $_GET['c'] ?? '');
 ?>
 <!DOCTYPE html>
