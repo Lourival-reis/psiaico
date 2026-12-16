@@ -2,6 +2,11 @@
 // pages/conectar-whatsapp.php — Página pública de onboarding Embedded Signup
 // Sem autenticação — enviada como link para a clínica cliente.
 // Aceita ?c=<link_token> para identificar qual clínica está conectando.
+// Exibe erros PHP para diagnóstico temporário — remover após resolver o 500
+ini_set('display_errors', '1');
+ini_set('display_startup_errors', '1');
+error_reporting(E_ALL);
+
 require_once __DIR__ . '/../includes/config.php';
 
 // Fallbacks para constantes novas ainda não presentes no config.php de produção
