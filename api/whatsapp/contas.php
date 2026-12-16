@@ -26,6 +26,13 @@ require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/auth.php';
 
+// Fallback para constantes que podem não existir no config.php de produção
+if (!defined('APP_PUBLIC_URL')) {
+    $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    define('APP_PUBLIC_URL', $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . '/psiaico');
+}
+if (!defined('WA_API_VERSION')) define('WA_API_VERSION', 'v20.0');
+
 header('Content-Type: application/json; charset=utf-8');
 
 $usuario = auth_role('admin');
