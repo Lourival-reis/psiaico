@@ -23,7 +23,7 @@ if ($method === 'GET') {
                wc.display_phone_number, wc.display_name, wc.connection_type,
                wc.status, wc.error_step, wc.link_token,
                wc.connected_at, wc.verified_at, wc.token_expiry,
-               c.razao_social AS clinica_nome
+               c.nome AS clinica_nome
         FROM whatsapp_contas wc
         LEFT JOIN clinicas c ON c.id = wc.clinica_id
         ORDER BY wc.created_at DESC

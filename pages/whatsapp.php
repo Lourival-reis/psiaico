@@ -335,7 +335,7 @@ async function gerarLink() {
   if (sel.options.length === 1) {
     const rc = await get('/clinicas/index.php');
     if (rc?.ok) rc.data.forEach(c => {
-      sel.innerHTML += `<option value="${c.id}">${c.razao_social}</option>`;
+      sel.innerHTML += `<option value="${c.id}">${c.nome}</option>`;
     });
   }
   document.getElementById('gl-resultado').style.display = 'none';
