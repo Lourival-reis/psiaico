@@ -11,7 +11,7 @@ require_once __DIR__ . '/../../includes/whatsapp.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-$usuario = auth_requer(['admin']);
+$usuario = auth_role('admin');
 
 $method = $_SERVER['REQUEST_METHOD'];
 $pdo    = db();

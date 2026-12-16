@@ -6,7 +6,7 @@ require_once __DIR__ . '/../../includes/auth.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-auth_requer(['admin']);
+auth_role('admin');
 
 $rows = db()->query("SELECT id, nome FROM clinicas ORDER BY nome")->fetchAll(PDO::FETCH_ASSOC);
 
