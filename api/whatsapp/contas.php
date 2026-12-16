@@ -7,7 +7,6 @@
 require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/auth.php';
-require_once __DIR__ . '/../../includes/whatsapp.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -18,24 +17,28 @@ $pdo    = db();
 
 // ── GET — lista todas as contas ───────────────────────────────────────────────
 if ($method === 'GET') {
-    $rows = $pdo->query("
-        SELECT wc.id, wc.clinica_id, wc.waba_id, wc.phone_number_id,
-               wc.display_phone_number, wc.display_name, wc.connection_type,
-               wc.status, wc.error_step, wc.link_token,
-               wc.connected_at, wc.verified_at, wc.token_expiry,
-               c.nome AS clinica_nome
-        FROM whatsapp_contas wc
-        LEFT JOIN clinicas c ON c.id = wc.clinica_id
-        ORDER BY wc.created_at DESC
-    ")->fetchAll(PDO::FETCH_ASSOC);
+    try {
+        $rows = $pdo->query("
+            SELECT wc.id, wc.clinica_id, wc.waba_id, wc.phone_number_id,
+                   wc.display_phone_number, wc.display_name, wc.connection_type,
+                   wc.status, wc.error_step, wc.link_token,
+                   wc.connected_at, wc.verified_at, wc.token_expiry,
+                   c.nome AS clinica_nome
+            FROM whatsapp_contas wc
+            LEFT JOIN clinicas c ON c.id = wc.clinica_id
+            ORDER BY wc.created_at DESC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        // Tabela ainda não existe (migration v13 pendente)
+        echo json_encode(['ok' => true, 'data' => [], 'aviso' => 'Tabela whatsapp_contas não encontrada. Execute a migration v13.']);
+        exit;
+    }
 
-    // Adiciona link de conexão para cada conta (nunca exibe o token de acesso)
     $base_link = APP_PUBLIC_URL . '/pages/conectar-whatsapp.php';
     foreach ($rows as &$row) {
         $row['link_conexao'] = $row['link_token']
             ? $base_link . '?c=' . $row['link_token']
             : null;
-        // Nunca retorna access_token
     }
     unset($row);
 
@@ -48,19 +51,18 @@ if ($method === 'POST') {
     $body   = json_decode(file_get_contents('php://input'), true) ?? [];
     $action = $body['action'] ?? '';
 
-    // Gera ou retorna o link_token de uma clínica (identificador opaco)
+    // Gera link de conexão para uma clínica
     if ($action === 'gerar_link') {
         $clinica_id = !empty($body['clinica_id']) ? (int)$body['clinica_id'] : null;
         $token = bin2hex(random_bytes(16)); // 32 chars hex
 
-        // Se tem clínica vinculada, persiste o token para auto-vínculo no signup
+        // Se tem clínica vinculada, persiste o token (coluna wa_link_token pode não existir ainda)
         if ($clinica_id) {
             try {
-                // Tenta coluna wa_link_token em clinicas (se existir)
                 $pdo->prepare("UPDATE clinicas SET wa_link_token = ? WHERE id = ?")
                     ->execute([$token, $clinica_id]);
             } catch (Throwable $e) {
-                // Coluna não existe — o vínculo será feito manualmente pelo admin
+                // Coluna não existe — vínculo será feito manualmente pelo admin após signup
             }
         }
 
@@ -69,7 +71,7 @@ if ($method === 'POST') {
         exit;
     }
 
-    // Envia mensagem de teste usando o token e phone_number_id da conta
+    // Envia mensagem de teste
     if ($action === 'testar') {
         $conta_id  = (int)($body['conta_id'] ?? 0);
         $numero_to = preg_replace('/\D/', '', $body['numero'] ?? '');
@@ -80,17 +82,28 @@ if ($method === 'POST') {
             exit;
         }
 
-        $conta = $pdo->prepare(
-            "SELECT * FROM whatsapp_contas WHERE id = ? LIMIT 1"
-        );
-        $conta->execute([$conta_id]);
-        $row = $conta->fetch(PDO::FETCH_ASSOC);
+        try {
+            $stmt = $pdo->prepare("SELECT * FROM whatsapp_contas WHERE id = ? LIMIT 1");
+            $stmt->execute([$conta_id]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            echo json_encode(['ok' => false, 'message' => 'Tabela whatsapp_contas não encontrada. Execute a migration v13.']);
+            exit;
+        }
+
         if (!$row) {
             echo json_encode(['ok' => false, 'message' => 'Conta não encontrada']);
             exit;
         }
 
-        $token_plain = wa_token_decrypt($row['access_token']);
+        // Decifra o token localmente (sem depender de whatsapp.php)
+        $app_key     = defined('APP_KEY') ? APP_KEY : '';
+        $key         = substr(hash('sha256', $app_key, true), 0, 32);
+        $enc_data    = base64_decode($row['access_token']);
+        $iv          = substr($enc_data, 0, 16);
+        $enc         = substr($enc_data, 16);
+        $token_plain = (string)openssl_decrypt($enc, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
+
         $url = 'https://graph.facebook.com/' . WA_API_VERSION . '/' . $row['phone_number_id'] . '/messages';
 
         $payload = [
@@ -116,11 +129,11 @@ if ($method === 'POST') {
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        $data = json_decode($resp, true);
+        $data    = json_decode($resp, true);
+        $err_msg = $data['error']['message'] ?? ('HTTP ' . $code);
         if ($code >= 200 && $code < 300) {
             echo json_encode(['ok' => true, 'message' => 'Mensagem de teste enviada!']);
         } else {
-            $err_msg = $data['error']['message'] ?? ('HTTP ' . $code);
             echo json_encode(['ok' => false, 'message' => 'Erro da Meta: ' . $err_msg]);
         }
         exit;
@@ -139,11 +152,13 @@ if ($method === 'DELETE') {
         echo json_encode(['ok' => false, 'message' => 'id obrigatório']);
         exit;
     }
-    $pdo->prepare(
-        "UPDATE whatsapp_contas SET status = 'disconnected' WHERE id = ?"
-    )->execute([$id]);
-
-    echo json_encode(['ok' => true, 'message' => 'Conta marcada como desconectada. A revogação real deve ser feita nas configurações da Meta pela clínica.']);
+    try {
+        $pdo->prepare("UPDATE whatsapp_contas SET status = 'disconnected' WHERE id = ?")
+            ->execute([$id]);
+        echo json_encode(['ok' => true, 'message' => 'Conta marcada como desconectada. A revogação real deve ser feita nas configurações da Meta pela clínica.']);
+    } catch (Throwable $e) {
+        echo json_encode(['ok' => false, 'message' => 'Tabela whatsapp_contas não encontrada. Execute a migration v13.']);
+    }
     exit;
 }
 
