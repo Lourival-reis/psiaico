@@ -101,13 +101,23 @@ function _wa_claude_loop(
                 continue;
             }
 
-            // Salvaguarda 2: citou data/hora de sessão sem chamar buscar_sessoes_paciente
+            // Salvaguarda 2: citou data/hora de sessão existente sem chamar buscar_sessoes_paciente
+            // Não dispara se o agente chamou buscar_horarios_disponiveis ou criar_agendamento
+            // (nesses casos citar horários é legítimo — são dados recém-obtidos das ferramentas)
+            $ferramentas_que_justificam_horario = [
+                'buscar_sessoes_paciente',
+                'buscar_horarios_disponiveis',
+                'criar_agendamento',
+                'cancelar_sessao',
+            ];
+            $ja_buscou_horario = (bool)array_intersect($ferramentas_que_justificam_horario, $ferramentas_chamadas);
+
             $cita_sessao = preg_match(
                 '/\b(dia|às|às|horário|sessão|consulta|agendad[ao])\b.*\b(\d{1,2}[\/\-]\d{1,2}|\d{1,2}h|\d{2}:\d{2})/ui',
                 $texto
             );
-            if ($cita_sessao && !in_array('buscar_sessoes_paciente', $ferramentas_chamadas, true)) {
-                _wa_log_agent('ALERTA: agente citou data/hora de sessão sem chamar buscar_sessoes_paciente', ['texto' => substr($texto, 0, 200)]);
+            if ($cita_sessao && !$ja_buscou_horario) {
+                _wa_log_agent('ALERTA: agente citou data/hora sem chamar ferramenta de horário', ['texto' => substr($texto, 0, 200)]);
                 $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
                 $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você citou data ou hora de uma sessão mas não chamou buscar_sessoes_paciente nesta interação. Os dados do histórico podem estar desatualizados. Chame buscar_sessoes_paciente agora e responda com os dados reais do banco.'];
                 continue;
