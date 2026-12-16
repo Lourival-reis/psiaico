@@ -14,14 +14,9 @@
 <div class="login-page">
   <div class="login-card">
     <div class="login-logo">
-      <div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;">
-        <div style="width:44px;height:44px;background:var(--primary);border-radius:10px;display:flex;align-items:center;justify-content:center;">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-          </svg>
-        </div>
-        <h1>PsiAiCo</h1>
-      </div>
+      <img src="<?= APP_BASE ?>/assets/img/logo.jpeg" alt="PsiAiCo"
+           style="width:88px;height:88px;border-radius:20px;object-fit:cover;object-position:50% 23%;margin-bottom:12px;box-shadow:0 4px 20px rgba(0,0,0,.12);">
+      <h1>PsiAiCo</h1>
       <p>Gestão de Clínica de Psicologia</p>
     </div>
 
