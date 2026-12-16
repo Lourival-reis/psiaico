@@ -107,6 +107,93 @@ Não forneça previsão de retorno para cancelamentos — informe que a equipe e
   </p>
 </div>
 
+<!-- ── Embedded Signup — clínicas conectadas ─────────────────────────────── -->
+<div class="card" style="margin-top:1.5rem;">
+  <div class="card-header" style="display:flex;align-items:center;gap:.75rem;">
+    <span class="card-title" style="flex:1;">Clínicas Conectadas (Embedded Signup)</span>
+    <button class="btn btn-sm btn-primary" onclick="gerarLink()">+ Gerar link de conexão</button>
+  </div>
+  <p style="margin:.5rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    Clínicas que conectaram o próprio número WhatsApp Business via onboarding.
+    O <strong>link de conexão</strong> é enviado para a clínica — ela clica, autentica com a Meta e o número é vinculado automaticamente.
+  </p>
+
+  <div id="alert-es" class="alert hidden" style="margin:.5rem 0;"></div>
+
+  <div class="table-wrapper">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Número</th>
+          <th>Nome</th>
+          <th>Clínica</th>
+          <th>Tipo</th>
+          <th>Status</th>
+          <th>Conectado em</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="tbody-contas">
+        <tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Carregando…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal: gerar link de conexão -->
+<div class="modal-overlay" id="modal-gerar-link">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Gerar Link de Conexão</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-gerar-link')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Clínica</label>
+        <select class="form-control" id="gl-clinica-id">
+          <option value="">— Sem vínculo (admin associará depois) —</option>
+        </select>
+        <div class="form-hint">Se a clínica já estiver cadastrada, selecione para vincular automaticamente ao concluir.</div>
+      </div>
+      <div id="gl-resultado" style="display:none;margin-top:1rem;">
+        <label class="form-label">Link gerado</label>
+        <div style="display:flex;gap:.5rem;align-items:center;">
+          <input type="text" id="gl-link" class="form-control" readonly style="font-size:.8rem;">
+          <button class="btn btn-secondary" onclick="copiarLink()" style="white-space:nowrap;">Copiar</button>
+        </div>
+        <div class="form-hint">Envie este link para a clínica. Válido para uma única conexão.</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-gerar-link')">Fechar</button>
+      <button class="btn btn-primary" id="btn-gl-gerar" onclick="confirmarGerarLink()">Gerar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: mensagem de teste -->
+<div class="modal-overlay" id="modal-teste-wa">
+  <div class="modal" style="max-width:380px;">
+    <div class="modal-header">
+      <h2 class="modal-title">Enviar Mensagem de Teste</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-teste-wa')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="teste-conta-id">
+      <div class="form-group">
+        <label class="form-label">Número de destino (com DDI)</label>
+        <input type="text" class="form-control" id="teste-numero" placeholder="5511999999999">
+        <div class="form-hint">Informe com código do país, sem + ou espaços.</div>
+      </div>
+      <div id="teste-result" style="display:none;margin-top:.75rem;font-size:.88rem;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-teste-wa')">Cancelar</button>
+      <button class="btn btn-primary" onclick="enviarTeste()">Enviar</button>
+    </div>
+  </div>
+</div>
+
 <div class="card" style="margin-top:1.5rem;">
   <div class="card-header">
     <span class="card-title">Manutenção</span>
@@ -199,7 +286,111 @@ async function zerarConversas() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', carregar);
+document.addEventListener('DOMContentLoaded', () => { carregar(); carregarContas(); });
+
+// ── Embedded Signup ───────────────────────────────────────────────────────────
+const STATUS_LABEL = {
+  connected    : '<span class="badge badge-green">Conectado</span>',
+  pending      : '<span class="badge badge-yellow">Pendente</span>',
+  error        : '<span class="badge badge-red">Erro</span>',
+  disconnected : '<span class="badge badge-gray">Desconectado</span>',
+};
+const TIPO_LABEL = { api: 'API (exclusivo)', coexistence: 'Coexistência' };
+
+async function carregarContas() {
+  const r = await get('/whatsapp/contas.php');
+  const tbody = document.getElementById('tbody-contas');
+  if (!r?.ok || !r.data?.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Nenhuma clínica conectada ainda.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = r.data.map(c => `
+    <tr>
+      <td>${c.display_phone_number || c.phone_number_id}</td>
+      <td>${c.display_name || '—'}</td>
+      <td>${c.clinica_nome || '<em style="color:var(--text-muted)">sem vínculo</em>'}</td>
+      <td style="font-size:.82rem;">${TIPO_LABEL[c.connection_type] || c.connection_type}</td>
+      <td>${STATUS_LABEL[c.status] || c.status}${c.error_step ? `<br><small style="color:var(--danger)">${c.error_step}</small>` : ''}</td>
+      <td style="font-size:.82rem;">${c.connected_at ? c.connected_at.slice(0,16).replace('T',' ') : '—'}</td>
+      <td>
+        <div class="td-actions">
+          ${c.link_conexao ? `<button class="btn-action" data-hint="Copiar link" onclick="navigator.clipboard.writeText('${c.link_conexao}').then(()=>toast('Link copiado!','success'))">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          </button>` : ''}
+          <button class="btn-action" data-hint="Testar envio" onclick="abrirTeste(${c.id})">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </button>
+          ${c.status !== 'disconnected' ? `<button class="btn-action" data-hint="Desconectar" onclick="desconectar(${c.id})" style="color:var(--danger)">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          </button>` : ''}
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function gerarLink() {
+  // Carrega clínicas no select
+  const sel = document.getElementById('gl-clinica-id');
+  if (sel.options.length === 1) {
+    const rc = await get('/clinicas/index.php');
+    if (rc?.ok) rc.data.forEach(c => {
+      sel.innerHTML += `<option value="${c.id}">${c.razao_social}</option>`;
+    });
+  }
+  document.getElementById('gl-resultado').style.display = 'none';
+  openModal('modal-gerar-link');
+}
+
+async function confirmarGerarLink() {
+  const clinica_id = document.getElementById('gl-clinica-id').value;
+  const btn = document.getElementById('btn-gl-gerar');
+  btn.disabled = true;
+  const r = await post('/whatsapp/contas.php', { action: 'gerar_link', clinica_id: clinica_id ? parseInt(clinica_id) : null });
+  btn.disabled = false;
+  if (r?.ok) {
+    document.getElementById('gl-link').value = r.data.link;
+    document.getElementById('gl-resultado').style.display = '';
+    toast('Link gerado!', 'success');
+  } else {
+    toast(r?.message || 'Erro ao gerar link', 'error');
+  }
+}
+
+function copiarLink() {
+  const val = document.getElementById('gl-link').value;
+  navigator.clipboard.writeText(val).then(() => toast('Link copiado!', 'success'));
+}
+
+function abrirTeste(contaId) {
+  document.getElementById('teste-conta-id').value = contaId;
+  document.getElementById('teste-numero').value   = '';
+  document.getElementById('teste-result').style.display = 'none';
+  openModal('modal-teste-wa');
+}
+
+async function enviarTeste() {
+  const conta_id = document.getElementById('teste-conta-id').value;
+  const numero   = document.getElementById('teste-numero').value.replace(/\D/g,'');
+  const res_el   = document.getElementById('teste-result');
+  if (!numero) { toast('Informe o número de destino', 'error'); return; }
+  const r = await post('/whatsapp/contas.php', { action: 'testar', conta_id: parseInt(conta_id), numero });
+  res_el.textContent = r?.message || 'Sem resposta';
+  res_el.style.color = r?.ok ? 'var(--success)' : 'var(--danger)';
+  res_el.style.display = '';
+}
+
+async function desconectar(id) {
+  const ok = await confirmarExclusao(
+    'Desconectar WhatsApp',
+    '<p>Isso marcará a conta como <strong>desconectada</strong> no PsiAiCo e encerrará o atendimento automático por este número.</p>' +
+    '<p style="color:var(--text-muted);font-size:.875rem;">Para revogar de verdade o acesso, acesse as configurações da Meta na conta da clínica.</p>'
+  );
+  if (!ok) return;
+  const r = await del('/whatsapp/contas.php?id=' + id);
+  if (r?.ok) { toast('Conta desconectada.', 'success'); carregarContas(); }
+  else toast(r?.message || 'Erro', 'error');
+}
 </script>
 
 <?php include __DIR__ . '/../components/layout_end.php'; ?>

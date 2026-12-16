@@ -5,14 +5,17 @@ require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db.php';
 
 /**
- * Carrega as configurações WhatsApp de uma clínica a partir da tabela configuracoes.
- * Chaves esperadas: wa_phone_number_id, wa_access_token, wa_nome_agente, wa_ativo
+ * Carrega as configurações WhatsApp de uma clínica.
+ * Verifica whatsapp_contas (Embedded Signup) e faz merge com configuracoes (legado/agente).
+ * whatsapp_contas tem precedência para phone_number_id e access_token.
  */
 function wa_config(int $clinica_id): array {
     static $cache = [];
     if (isset($cache[$clinica_id])) return $cache[$clinica_id];
 
-    $pdo  = db();
+    $pdo = db();
+
+    // Base: legado (agente, ativo, nome)
     $stmt = $pdo->prepare(
         "SELECT chave, valor FROM configuracoes
          WHERE clinica_id = ?
@@ -30,18 +33,66 @@ function wa_config(int $clinica_id): array {
         $cfg[$row['chave']] = $row['valor'];
     }
 
+    // Override: Embedded Signup (phone_number_id e token cifrado)
+    $stmt2 = $pdo->prepare(
+        "SELECT phone_number_id, access_token
+         FROM whatsapp_contas
+         WHERE clinica_id = ? AND status = 'connected'
+         ORDER BY connected_at DESC LIMIT 1"
+    );
+    $stmt2->execute([$clinica_id]);
+    $conta = $stmt2->fetch();
+    if ($conta) {
+        $cfg['wa_phone_number_id'] = $conta['phone_number_id'];
+        $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token']);
+    }
+
     $cache[$clinica_id] = $cfg;
     return $cfg;
 }
 
 /**
- * Encontra o clinica_id pelo phone_number_id registrado em configuracoes.
- * Usado no webhook para identificar a clínica antes de qualquer processamento.
+ * Cifra um token de acesso para armazenamento seguro em banco.
+ * AES-256-CBC com IV aleatório; resultado em base64.
+ */
+function wa_token_encrypt(string $plaintext): string {
+    $key = substr(hash('sha256', APP_KEY, true), 0, 32);
+    $iv  = random_bytes(16);
+    $enc = openssl_encrypt($plaintext, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
+    return base64_encode($iv . $enc);
+}
+
+/**
+ * Decifra um token armazenado por wa_token_encrypt().
+ */
+function wa_token_decrypt(string $encrypted): string {
+    $key  = substr(hash('sha256', APP_KEY, true), 0, 32);
+    $data = base64_decode($encrypted);
+    $iv   = substr($data, 0, 16);
+    $enc  = substr($data, 16);
+    return (string)openssl_decrypt($enc, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
+}
+
+/**
+ * Encontra o clinica_id pelo phone_number_id.
+ * Verifica primeiro em whatsapp_contas (Embedded Signup), depois em configuracoes (legado).
  */
 function wa_clinica_por_phone_id(string $phone_number_id): ?int {
     if (!$phone_number_id) return null;
+    $pdo = db();
 
-    $stmt = db()->prepare(
+    // 1. Embedded Signup
+    $stmt = $pdo->prepare(
+        "SELECT clinica_id FROM whatsapp_contas
+         WHERE phone_number_id = ? AND status = 'connected' AND clinica_id IS NOT NULL
+         LIMIT 1"
+    );
+    $stmt->execute([$phone_number_id]);
+    $row = $stmt->fetch();
+    if ($row) return (int)$row['clinica_id'];
+
+    // 2. Legado (configuracoes)
+    $stmt = $pdo->prepare(
         "SELECT clinica_id FROM configuracoes
          WHERE chave = 'wa_phone_number_id' AND valor = ?
          LIMIT 1"
@@ -227,6 +278,62 @@ function wa_transcrever_audio(string $media_id, int $clinica_id): ?string {
     }
 
     return trim($data['text']);
+}
+
+/**
+ * Envia um template aprovado pela Meta.
+ * $components: array de componentes conforme a Graph API
+ *   Ex.: [['type'=>'body','parameters'=>[['type'=>'text','text'=>'João']]]]
+ * Retorna false e registra o erro se a janela estiver fechada ou o template não existir.
+ */
+function wa_send_template(string $to, string $name, string $lang, array $components, int $clinica_id): bool {
+    $cfg = wa_config($clinica_id);
+    $url = 'https://graph.facebook.com/' . WA_API_VERSION . '/' . $cfg['wa_phone_number_id'] . '/messages';
+
+    $payload = [
+        'messaging_product' => 'whatsapp',
+        'recipient_type'    => 'individual',
+        'to'                => $to,
+        'type'              => 'template',
+        'template'          => [
+            'name'       => $name,
+            'language'   => ['code' => $lang],
+            'components' => $components,
+        ],
+    ];
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST           => true,
+        CURLOPT_TIMEOUT        => 15,
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . $cfg['wa_access_token'],
+            'Content-Type: application/json',
+        ],
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+    ]);
+
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err  = curl_error($ch);
+    curl_close($ch);
+
+    if ($err) {
+        error_log('[WA Template] Erro curl: ' . $err);
+        return false;
+    }
+
+    if ($code < 200 || $code >= 300) {
+        // 131047 = janela fechada, 132001 = template não existe — não entrar em loop
+        $data   = json_decode($resp, true);
+        $ec     = $data['error']['code'] ?? 0;
+        $subcode = $data['error']['error_subcode'] ?? 0;
+        error_log('[WA Template] HTTP ' . $code . ' code=' . $ec . ' sub=' . $subcode . ' template=' . $name . ': ' . $resp);
+        return false;
+    }
+
+    return true;
 }
 
 /**

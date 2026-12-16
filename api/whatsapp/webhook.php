@@ -69,6 +69,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_once __DIR__ . '/../../includes/db.php';
     require_once __DIR__ . '/../../includes/whatsapp.php';
     require_once __DIR__ . '/../../includes/agent_wa.php';
+
+    // Valida assinatura X-Hub-Signature-256 quando presente
+    // A Meta envia sempre; requisição sem assinatura é aceita apenas sem o segredo configurado
+    $raw = file_get_contents('php://input');
+    $sig_header = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
+    if ($sig_header && defined('META_APP_SECRET') && META_APP_SECRET !== 'SUA_META_APP_SECRET') {
+        $expected = 'sha256=' . hash_hmac('sha256', $raw, META_APP_SECRET);
+        if (!hash_equals($expected, $sig_header)) {
+            _wa_log('POST assinatura INVÁLIDA', ['ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+            http_response_code(403);
+            exit;
+        }
+    }
+
     // Responde 200 imediatamente — Meta não fará retry
     http_response_code(200);
     echo 'OK';
@@ -84,7 +98,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flush();
     }
 
-    $raw  = file_get_contents('php://input');
     $data = json_decode($raw, true);
 
     _wa_log('POST payload', $data ?? ['raw' => substr($raw, 0, 500)]);
@@ -96,7 +109,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     foreach ($data['entry'] ?? [] as $entry) {
         foreach ($entry['changes'] ?? [] as $change) {
-            if (($change['field'] ?? '') !== 'messages') continue;
+            $field = $change['field'] ?? '';
+
+            // Eventos de atualização de conta (revogação, desconexão)
+            if ($field === 'account_update') {
+                $event = $change['value']['event'] ?? '';
+                $waba  = $change['value']['waba_id'] ?? ($entry['id'] ?? '');
+                _wa_log('account_update', ['event' => $event, 'waba_id' => $waba]);
+                if (in_array($event, ['DISABLED_UPDATE', 'PARTNER_REVOKED'], true) && $waba) {
+                    try {
+                        db()->prepare(
+                            "UPDATE whatsapp_contas SET status = 'disconnected' WHERE waba_id = ?"
+                        )->execute([$waba]);
+                    } catch (Throwable) {}
+                }
+                continue;
+            }
+
+            if ($field !== 'messages') continue;
 
             $value = $change['value'] ?? [];
 
@@ -111,6 +141,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Verifica se o agente está ativo para esta clínica
             $cfg = wa_config($clinica_id);
             if (($cfg['wa_ativo'] ?? '0') !== '1') continue;
+
+            // Eventos de status de mensagem (sent/delivered/read/failed) — apenas loga
+            foreach ($value['statuses'] ?? [] as $st) {
+                $st_id     = $st['id']     ?? '';
+                $st_status = $st['status'] ?? '';
+                $st_error  = $st['errors'][0]['title'] ?? null;
+                _wa_log('status_msg', array_filter(['id' => $st_id, 'status' => $st_status, 'erro' => $st_error]));
+            }
 
             foreach ($value['messages'] ?? [] as $msg) {
                 $tipo_msg   = $msg['type'] ?? '';
