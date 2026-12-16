@@ -271,7 +271,7 @@ function _es_clinica_por_link_token(string $token): ?int {
         $stmt->execute([$token]);
         $row = $stmt->fetch();
         return $row ? (int)$row['id'] : null;
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         return null;
     }
 }

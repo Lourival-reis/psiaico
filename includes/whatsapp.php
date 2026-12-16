@@ -51,7 +51,7 @@ function wa_config(int $clinica_id): array {
             $cfg['wa_phone_number_id'] = $conta['phone_number_id'];
             $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token']);
         }
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         // whatsapp_contas ainda não existe — ignora e usa apenas configuracoes
     }
 
@@ -99,7 +99,7 @@ function wa_clinica_por_phone_id(string $phone_number_id): ?int {
         $stmt->execute([$phone_number_id]);
         $row = $stmt->fetch();
         if ($row) return (int)$row['clinica_id'];
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         // whatsapp_contas ainda não existe — continua para legado
     }
 

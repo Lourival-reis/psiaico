@@ -121,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         db()->prepare(
                             "UPDATE whatsapp_contas SET status = 'disconnected' WHERE waba_id = ?"
                         )->execute([$waba]);
-                    } catch (Throwable) {}
+                    } catch (Throwable $e) {}
                 }
                 continue;
             }

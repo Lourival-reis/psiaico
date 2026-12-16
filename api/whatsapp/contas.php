@@ -59,7 +59,7 @@ if ($method === 'POST') {
                 // Tenta coluna wa_link_token em clinicas (se existir)
                 $pdo->prepare("UPDATE clinicas SET wa_link_token = ? WHERE id = ?")
                     ->execute([$token, $clinica_id]);
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 // Coluna não existe — o vínculo será feito manualmente pelo admin
             }
         }
