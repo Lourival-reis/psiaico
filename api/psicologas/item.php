@@ -73,7 +73,7 @@ if ($method === 'PUT') {
     // ── Dados básicos ──────────────────────────────────────
     $campos   = [];
     $params   = [];
-    $basicos  = ['nome_exibicao','crp','telefone_whatsapp','email',
+    $basicos  = ['nome_exibicao','pronome_tratamento','crp','telefone_whatsapp','email',
                  'genero','atende_online','atende_presencial','percentual_repasse','ativo'];
     $generos_validos = ['feminino', 'masculino', 'nao_binario'];
     foreach ($basicos as $c) {

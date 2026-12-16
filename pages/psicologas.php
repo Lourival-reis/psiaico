@@ -109,6 +109,15 @@ include __DIR__ . '/../components/layout.php';
         <!-- Tab: Dados básicos -->
         <div id="tab-dados" class="tab-panel active">
           <div class="form-group">
+            <label class="form-label">Pronome de Tratamento</label>
+            <input type="text" class="form-control" id="psi-pronome_tratamento"
+                   placeholder="Ex: Dr., Dra., Psi., Me., Prof." maxlength="20"
+                   style="max-width:220px;">
+            <small class="form-hint" style="color:var(--text-muted);font-size:.8rem;">
+              Como o agente deve chamar o profissional. Deixe em branco para usar só o nome.
+            </small>
+          </div>
+          <div class="form-group">
             <label class="form-label">Nome de Exibição *</label>
             <input type="text" class="form-control" id="psi-nome_exibicao" required>
             <span class="form-error" id="error-nome_exibicao"></span>
@@ -431,6 +440,7 @@ async function editarPsi(id) {
   if (!r?.ok) { toast('Erro ao carregar dados', 'error'); return; }
   const p = r.data;
   document.getElementById('psi-id').value                  = p.id;
+  document.getElementById('psi-pronome_tratamento').value   = p.pronome_tratamento || '';
   document.getElementById('psi-nome_exibicao').value        = p.nome_exibicao || '';
   document.getElementById('psi-crp').value                  = p.crp || '';
   document.getElementById('psi-telefone_whatsapp').value    = p.telefone_whatsapp || '';
@@ -535,6 +545,7 @@ document.getElementById('form-psi').addEventListener('submit', async (e) => {
     .map(cb => cb.value);
 
   const body = {
+    pronome_tratamento: document.getElementById('psi-pronome_tratamento').value.trim() || null,
     nome_exibicao:      document.getElementById('psi-nome_exibicao').value,
     crp:                document.getElementById('psi-crp').value,
     telefone_whatsapp:  document.getElementById('psi-telefone_whatsapp').value,

@@ -312,17 +312,19 @@ function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_re
     // Profissional única: injeta ID fixo no prompt para o agente nunca errar
     $bloco_profissional_unica = '';
     $stmt_psis = $pdo->prepare(
-        'SELECT id, nome_exibicao, atende_online, atende_presencial
+        'SELECT id, nome_exibicao, pronome_tratamento, atende_online, atende_presencial
          FROM psicologas WHERE clinica_id = ? AND ativo = 1'
     );
     $stmt_psis->execute([$clinica_id]);
     $psis_ativas = $stmt_psis->fetchAll();
     if (count($psis_ativas) === 1) {
         $psi_unica    = $psis_ativas[0];
+        $nome_psi     = ($psi_unica['pronome_tratamento'] ? $psi_unica['pronome_tratamento'] . ' ' : '') . $psi_unica['nome_exibicao'];
         $mod_unica    = ($psi_unica['atende_online'] && !$psi_unica['atende_presencial']) ? 'online'
                       : (!$psi_unica['atende_online'] && $psi_unica['atende_presencial'] ? 'presencial' : 'online ou presencial');
-        $bloco_profissional_unica = "\n\nPROFISSIONAL DA CLÍNICA: {$psi_unica['nome_exibicao']} — psicologa_id={$psi_unica['id']}, modalidade={$mod_unica}."
-            . "\nUse SEMPRE psicologa_id={$psi_unica['id']} em todos os agendamentos e buscas de horário. Nunca use outro ID.";
+        $bloco_profissional_unica = "\n\nPROFISSIONAL DA CLÍNICA: {$nome_psi} — psicologa_id={$psi_unica['id']}, modalidade={$mod_unica}."
+            . "\nUse SEMPRE psicologa_id={$psi_unica['id']} em todos os agendamentos e buscas de horário. Nunca use outro ID."
+            . "\nAo mencionar o profissional, use sempre \"{$nome_psi}\".";
 
     }
 
@@ -699,7 +701,7 @@ function _ft_buscar_profissionais(int $clinica_id, PDO $pdo, ?string $publico = 
         $params[] = json_encode($genero_paciente);
     }
 
-    $sql  = 'SELECT id, nome_exibicao, crp, especialidades, genero,
+    $sql  = 'SELECT id, nome_exibicao, pronome_tratamento, crp, especialidades, genero,
                     atende_presencial, atende_online, publicos, generos_atendidos
              FROM psicologas
              WHERE ' . implode(' AND ', $where) . '
@@ -712,7 +714,7 @@ function _ft_buscar_profissionais(int $clinica_id, PDO $pdo, ?string $publico = 
     foreach ($stmt->fetchAll() as $r) {
         $lista[] = [
             'id'                => (int)$r['id'],
-            'nome'              => $r['nome_exibicao'],
+            'nome'              => ($r['pronome_tratamento'] ? $r['pronome_tratamento'] . ' ' : '') . $r['nome_exibicao'],
             'crp'               => $r['crp'],
             'genero'            => $r['genero'],
             'especialidades'    => $r['especialidades']    ? json_decode($r['especialidades'],    true) : [],
@@ -890,7 +892,7 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
         $stmt = $pdo->prepare(
             "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
                     p.convenio_id,
-                    ps.id AS psicologa_id, ps.nome_exibicao AS psicologa_nome,
+                    ps.id AS psicologa_id, CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome,
                     c.nome AS convenio_nome
              FROM pacientes p
              LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
@@ -1050,7 +1052,7 @@ function _ft_criar_agendamento(
         $stmtSes = $pdo->prepare(
             'SELECT s.inicio, s.fim, s.modalidade, s.status,
                     t.nome AS tipo_nome,
-                    ps.nome_exibicao AS psicologa_nome
+                    CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome
              FROM sessoes s
              JOIN tipos_atendimento t ON t.id = s.tipo_id
              JOIN psicologas ps       ON ps.id = s.psicologa_id
@@ -1124,7 +1126,7 @@ function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array 
 
     $stmt = $pdo->prepare(
         "SELECT s.id, s.inicio, s.status, s.modalidade,
-                ps.nome_exibicao AS profissional, t.nome AS tipo
+                CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional, t.nome AS tipo
          FROM sessoes s
          JOIN psicologas ps         ON ps.id = s.psicologa_id AND ps.clinica_id = ?
          JOIN tipos_atendimento t   ON t.id  = s.tipo_id
@@ -1173,7 +1175,7 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
     if (!$sessao_id) return ['erro' => 'sessao_id é obrigatório'];
 
     $stmt = $pdo->prepare(
-        "SELECT s.id, s.inicio, s.status, ps.nome_exibicao AS profissional
+        "SELECT s.id, s.inicio, s.status, CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional
          FROM sessoes s
          JOIN psicologas ps ON ps.id = s.psicologa_id AND ps.clinica_id = ?
          WHERE s.id = ?"

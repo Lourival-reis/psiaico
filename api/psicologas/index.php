@@ -59,14 +59,15 @@ if ($method === 'POST') {
 
     $stmt = $pdo->prepare(
         'INSERT INTO psicologas
-            (clinica_id, nome_exibicao, crp, telefone_whatsapp, email,
+            (clinica_id, nome_exibicao, pronome_tratamento, crp, telefone_whatsapp, email,
              genero, especialidades, publicos, generos_atendidos,
              atende_online, atende_presencial, percentual_repasse)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         $clinica_id,
         trim($b['nome_exibicao']),
+        isset($b['pronome_tratamento']) && $b['pronome_tratamento'] !== '' ? trim($b['pronome_tratamento']) : null,
         trim($b['crp']),
         $b['telefone_whatsapp'] ?? null,
         $b['email']             ?? null,
