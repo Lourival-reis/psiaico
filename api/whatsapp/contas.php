@@ -4,6 +4,24 @@
 // POST : action=gerar_link, action=testar
 // DELETE ?id= : desconecta (marca como disconnected no Psiaico)
 
+// Log de erros fatais para diagnóstico
+function _contas_log(string $msg): void {
+    $logdir = __DIR__ . '/../../logs';
+    if (!is_dir($logdir)) @mkdir($logdir, 0755, true);
+    @file_put_contents($logdir . '/contas_wa.log',
+        '[' . date('Y-m-d H:i:s') . '] ' . $msg . PHP_EOL, FILE_APPEND | LOCK_EX);
+}
+set_exception_handler(function(Throwable $e): void {
+    _contas_log('FATAL ' . get_class($e) . ': ' . $e->getMessage() . ' em ' . basename($e->getFile()) . ':' . $e->getLine());
+    http_response_code(500);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'message' => 'Erro interno: ' . $e->getMessage()]);
+});
+set_error_handler(function(int $errno, string $errstr, string $errfile, int $errline): bool {
+    _contas_log('PHP ERROR ' . $errno . ': ' . $errstr . ' em ' . basename($errfile) . ':' . $errline);
+    return false;
+});
+
 require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/auth.php';
