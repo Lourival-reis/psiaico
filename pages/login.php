@@ -14,8 +14,8 @@
 <div class="login-page">
   <div class="login-card">
     <div class="login-logo">
-      <img src="<?= APP_BASE ?>/assets/img/logo.jpeg" alt="PsiAiCo"
-           style="width:88px;height:88px;border-radius:20px;object-fit:cover;object-position:50% 23%;margin-bottom:12px;box-shadow:0 4px 20px rgba(0,0,0,.12);">
+      <img src="<?= APP_BASE ?>/assets/img/logo.png" alt="PsiAiCo"
+           style="width:96px;height:96px;margin-bottom:12px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.15));">
       <h1>PsiAiCo</h1>
       <p>Gestão de Clínica de Psicologia</p>
     </div>

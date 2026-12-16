@@ -30,8 +30,9 @@ Thumbs.db
 *.jpg
 *.jpeg
 *.gif
-# Exceção: logo oficial da aplicação
+# Exceção: logos oficiais da aplicação
 !assets/img/logo.jpeg
+!assets/img/logo.png
 
 # SQL de dump com dados reais
 sql/dump_*.sql

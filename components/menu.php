@@ -86,8 +86,8 @@ function icone_svg(string $nome): string {
 ?>
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
-    <img src="<?= APP_BASE ?>/assets/img/logo.jpeg" alt="PsiAiCo"
-         style="width:40px;height:40px;border-radius:10px;object-fit:cover;object-position:50% 23%;flex-shrink:0;">
+    <img src="<?= APP_BASE ?>/assets/img/logo.png" alt="PsiAiCo"
+         style="width:40px;height:40px;flex-shrink:0;">
     <div>
       <span>PsiAiCo</span>
       <small>Gestão de Clínica</small>
