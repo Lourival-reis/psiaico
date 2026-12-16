@@ -37,17 +37,22 @@ function wa_config(int $clinica_id): array {
     }
 
     // Override: Embedded Signup (phone_number_id e token cifrado)
-    $stmt2 = $pdo->prepare(
-        "SELECT phone_number_id, access_token
-         FROM whatsapp_contas
-         WHERE clinica_id = ? AND status = 'connected'
-         ORDER BY connected_at DESC LIMIT 1"
-    );
-    $stmt2->execute([$clinica_id]);
-    $conta = $stmt2->fetch();
-    if ($conta) {
-        $cfg['wa_phone_number_id'] = $conta['phone_number_id'];
-        $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token']);
+    // try/catch: tabela pode ainda não existir se migration v13 não foi rodada
+    try {
+        $stmt2 = $pdo->prepare(
+            "SELECT phone_number_id, access_token
+             FROM whatsapp_contas
+             WHERE clinica_id = ? AND status = 'connected'
+             ORDER BY connected_at DESC LIMIT 1"
+        );
+        $stmt2->execute([$clinica_id]);
+        $conta = $stmt2->fetch();
+        if ($conta) {
+            $cfg['wa_phone_number_id'] = $conta['phone_number_id'];
+            $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token']);
+        }
+    } catch (Throwable) {
+        // whatsapp_contas ainda não existe — ignora e usa apenas configuracoes
     }
 
     $cache[$clinica_id] = $cfg;
@@ -84,15 +89,19 @@ function wa_clinica_por_phone_id(string $phone_number_id): ?int {
     if (!$phone_number_id) return null;
     $pdo = db();
 
-    // 1. Embedded Signup
-    $stmt = $pdo->prepare(
-        "SELECT clinica_id FROM whatsapp_contas
-         WHERE phone_number_id = ? AND status = 'connected' AND clinica_id IS NOT NULL
-         LIMIT 1"
-    );
-    $stmt->execute([$phone_number_id]);
-    $row = $stmt->fetch();
-    if ($row) return (int)$row['clinica_id'];
+    // 1. Embedded Signup (try/catch: tabela pode não existir ainda)
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT clinica_id FROM whatsapp_contas
+             WHERE phone_number_id = ? AND status = 'connected' AND clinica_id IS NOT NULL
+             LIMIT 1"
+        );
+        $stmt->execute([$phone_number_id]);
+        $row = $stmt->fetch();
+        if ($row) return (int)$row['clinica_id'];
+    } catch (Throwable) {
+        // whatsapp_contas ainda não existe — continua para legado
+    }
 
     // 2. Legado (configuracoes)
     $stmt = $pdo->prepare(

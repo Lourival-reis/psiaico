@@ -50,24 +50,18 @@ if ($method === 'POST') {
 
     // Gera ou retorna o link_token de uma clínica (identificador opaco)
     if ($action === 'gerar_link') {
-        $clinica_id = (int)($body['clinica_id'] ?? 0);
-        if (!$clinica_id) {
-            http_response_code(400);
-            echo json_encode(['ok' => false, 'message' => 'clinica_id obrigatório']);
-            exit;
-        }
-
-        // Verifica se a clínica já tem conta — se sim, regenera o link_token
+        $clinica_id = !empty($body['clinica_id']) ? (int)$body['clinica_id'] : null;
         $token = bin2hex(random_bytes(16)); // 32 chars hex
 
-        // Tenta gravar em wa_link_token na tabela clinicas
-        try {
-            $pdo->prepare("UPDATE clinicas SET wa_link_token = ? WHERE id = ?")
-                ->execute([$token, $clinica_id]);
-        } catch (Throwable) {
-            // Coluna pode não existir ainda — tenta em whatsapp_contas (linha existente)
-            $pdo->prepare("UPDATE whatsapp_contas SET link_token = ? WHERE clinica_id = ?")
-                ->execute([$token, $clinica_id]);
+        // Se tem clínica vinculada, persiste o token para auto-vínculo no signup
+        if ($clinica_id) {
+            try {
+                // Tenta coluna wa_link_token em clinicas (se existir)
+                $pdo->prepare("UPDATE clinicas SET wa_link_token = ? WHERE id = ?")
+                    ->execute([$token, $clinica_id]);
+            } catch (Throwable) {
+                // Coluna não existe — o vínculo será feito manualmente pelo admin
+            }
         }
 
         $link = APP_PUBLIC_URL . '/pages/conectar-whatsapp.php?c=' . $token;
