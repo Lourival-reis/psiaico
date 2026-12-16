@@ -267,6 +267,16 @@ async function carregarPac(q = '', psiId = '') {
   renderPac(pacList);
 }
 
+function fmtTel(v) {
+  if (!v) return '—';
+  const d = v.replace(/\D/g, '');
+  // Remove DDI 55 se vier com código do país
+  const n = d.length > 11 && d.startsWith('55') ? d.slice(2) : d;
+  if (n.length === 11) return `(${n.slice(0,2)}) ${n.slice(2,7)}-${n.slice(7)}`;
+  if (n.length === 10) return `(${n.slice(0,2)}) ${n.slice(2,6)}-${n.slice(6)}`;
+  return v;
+}
+
 function _avatarHtml(p) {
   const base = window.APP_BASE || '';
   if (p.foto_path) {
@@ -291,7 +301,7 @@ function renderPac(lista) {
         <strong>${p.nome_exibicao}</strong>${p.nome_tratamento !== p.nome_exibicao ? `<br><small style="color:var(--text-muted)">${p.nome_tratamento}</small>` : ''}
         <br><small style="color:var(--text-muted);font-size:.72rem;">#${p.id}</small>
       </td>
-      <td>${p.telefone_whatsapp || '—'}</td>
+      <td>${fmtTel(p.telefone_whatsapp)}</td>
       <td>${cidadeUf}</td>
       <td>${psiMap[p.psicologa_id] || '—'}</td>
       <td>${p.ativo ? '<span class="badge badge-green">Ativo</span>' : '<span class="badge badge-gray">Inativo</span>'}</td>
