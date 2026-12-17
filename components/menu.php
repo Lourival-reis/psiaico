@@ -90,7 +90,7 @@ function icone_svg(string $nome): string {
          style="width:40px;height:40px;flex-shrink:0;">
     <div>
       <span>PsiAiCo</span>
-      <small>Gestão de Clínica</small>
+      <small>Gestão de Clínica de Psicologia</small>
     </div>
   </div>
 
