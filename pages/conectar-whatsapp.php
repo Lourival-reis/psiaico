@@ -209,7 +209,7 @@ function iniciarConexao() {
     override_default_response_type : true,
     extras: {
       setup            : {},
-      featureType      : '',
+      featureType      : 'whatsapp_business_app_onboarding',
       sessionInfoVersion: '3',
     },
   });
