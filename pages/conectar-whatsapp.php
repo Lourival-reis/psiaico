@@ -164,14 +164,16 @@ window.addEventListener('message', function(evt) {
   try { data = JSON.parse(evt.data); } catch(e) { return; }
   if (data.type !== 'WA_EMBEDDED_SIGNUP') return;
 
-  if (data.event === 'FINISH' || data.event === 'FINISH_ONLY_WABA') {
-    // v5: messaging_account_ids[0]; v4: waba_id
+  if (data.event === 'FINISH' || data.event === 'FINISH_ONLY_WABA'
+      || data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
     _waIds.waba_id        = (data.data && data.data.waba_id)
                             || (data.data && data.data.messaging_account_ids && data.data.messaging_account_ids[0])
                             || '';
     _waIds.phone_number_id = (data.data && data.data.phone_number_id) || '';
     _waIds.business_id     = (data.data && data.data.business_id)     || '';
-    _waIds.connection_type = (data.data && data.data.phone_number_id) ? 'coexistence' : 'api';
+    // Coexistência: evento próprio OU número já estava no app WA Business
+    _waIds.connection_type = (data.event === 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING'
+                              || (data.data && data.data.phone_number_id)) ? 'coexistence' : 'api';
   } else if (data.event === 'CANCEL') {
     var step = (data.data && data.data.current_step) ? ' (etapa: ' + data.data.current_step + ')' : '';
     mostrarEstado('O processo foi cancelado' + step + '. Clique em "Conectar meu WhatsApp" para tentar novamente.', 'neutro');
@@ -208,7 +210,7 @@ function iniciarConexao() {
     response_type                  : 'code',
     override_default_response_type : true,
     extras: {
-      setup            : {},
+      version          : 'v4',
       featureType      : 'whatsapp_business_app_onboarding',
       sessionInfoVersion: '3',
     },

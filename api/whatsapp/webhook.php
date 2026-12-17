@@ -150,6 +150,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 _wa_log('status_msg', array_filter(['id' => $st_id, 'status' => $st_status, 'erro' => $st_error]));
             }
 
+            // Número do próprio negócio — para filtrar ecos de coexistência
+            $business_phone = preg_replace('/\D/', '', $value['metadata']['display_phone_number'] ?? '');
+
             foreach ($value['messages'] ?? [] as $msg) {
                 $tipo_msg   = $msg['type'] ?? '';
                 $from       = $msg['from'] ?? '';
@@ -158,6 +161,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Aceita texto e áudio (mensagem de voz)
                 if (!in_array($tipo_msg, ['text', 'audio'], true)) continue;
                 if (!$from) continue;
+
+                // Eco de coexistência — mensagem enviada pela clínica pelo app WA Business
+                if ($business_phone && preg_replace('/\D/', '', $from) === $business_phone) {
+                    _wa_log('eco_coexistencia ignorado', ['from' => $from]);
+                    continue;
+                }
 
                 // Extrai ou transcreve o texto
                 if ($tipo_msg === 'text') {

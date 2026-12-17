@@ -93,7 +93,35 @@ $token_expiry = isset($token_data['expires_in'])
 // Busca a WABA e o número de telefone com o token recém-obtido
 
 // 2a. Info da WABA
+// O SDK da Meta pode não enviar waba_id via postMessage — descobrir pelo token quando necessário
 $waba_id = $waba_id_hint;
+if (!$waba_id) {
+    // Descobre as WABAs associadas ao token (fallback quando o SDK não envia waba_id)
+    $ch = curl_init('https://graph.facebook.com/' . WA_API_VERSION
+        . '/me/whatsapp_business_accounts?fields=id,name&limit=5');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 15,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $access_token],
+    ]);
+    $resp_disc = curl_exec($ch);
+    $http_disc = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($http_disc === 200) {
+        $wabas = json_decode($resp_disc, true)['data'] ?? [];
+        if (!empty($wabas)) {
+            $waba_id = $wabas[0]['id'];
+            _es_log('INFO', 'WABA descoberta via token', ['waba_id' => $waba_id, 'total' => count($wabas)]);
+        }
+    }
+
+    if (!$waba_id) {
+        _es_log('ERRO', 'Não foi possível descobrir WABA pelo token', ['http' => $http_disc, 'resp' => $resp_disc]);
+        _es_responder(false, 'Não foi possível identificar sua conta WhatsApp Business. Tente novamente.');
+    }
+}
+
 if ($waba_id) {
     $ch = curl_init('https://graph.facebook.com/' . WA_API_VERSION . '/' . $waba_id
         . '?fields=id,name,currency,message_template_namespace');
@@ -108,7 +136,6 @@ if ($waba_id) {
 
     if ($http_waba !== 200) {
         _es_log('ERRO', 'Falha ao validar WABA', ['waba_id' => $waba_id, 'http' => $http_waba]);
-        // Salva como pendente/erro para retomada manual
         _es_upsert_conta([
             'clinica_id' => _es_clinica_por_link_token($link_token),
             'business_id' => $business_id_hint, 'waba_id' => $waba_id,
