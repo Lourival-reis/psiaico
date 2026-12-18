@@ -39,6 +39,14 @@ set_error_handler(function(int $errno, string $errstr, string $errfile, int $err
     return false;
 });
 
+// Captura erros fatais (require falhou, etc.) — set_error_handler não os pega
+register_shutdown_function(function(): void {
+    $e = error_get_last();
+    if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+        _wa_log('PHP FATAL', ['msg' => $e['message'], 'file' => basename($e['file']), 'line' => $e['line']]);
+    }
+});
+
 require_once __DIR__ . '/../../includes/config.php';
 
 // ── Verificação do webhook (GET) ──────────────────────────────────────────────
