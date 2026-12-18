@@ -141,7 +141,7 @@ $link_token = preg_replace('/[^a-f0-9]/i', '', $_GET['c'] ?? '');
 window.fbAsyncInit = function() {
   FB.init({
     appId   : '<?= META_APP_ID ?>',
-    version : '<?= WA_API_VERSION ?>',
+    version : 'v25.0',
     xfbml   : false,
     cookie  : false,
   });
@@ -212,7 +212,7 @@ function iniciarConexao() {
     extras: {
       version          : 'v4',
       featureType      : 'whatsapp_business_app_onboarding',
-      sessionInfoVersion: '3',
+      sessionInfoVersion: 3,
     },
   });
 }
