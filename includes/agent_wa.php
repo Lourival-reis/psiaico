@@ -1052,7 +1052,7 @@ function _ft_criar_agendamento(
         $stmtSes = $pdo->prepare(
             'SELECT s.inicio, s.fim, s.modalidade, s.status,
                     t.nome AS tipo_nome,
-                    CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome
+                    CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, " "), ""), ps.nome_exibicao) AS psicologa_nome
              FROM sessoes s
              JOIN tipos_atendimento t ON t.id = s.tipo_id
              JOIN psicologas ps       ON ps.id = s.psicologa_id
