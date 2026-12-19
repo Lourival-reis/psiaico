@@ -51,6 +51,22 @@ if ($method === 'PUT') {
 }
 
 if ($method === 'DELETE') {
+    // Remove evento do Google Calendar da profissional antes de deletar
+    if (!empty($bloqueio['google_event_id']) && !empty($bloqueio['psicologa_id'])) {
+        require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+        try {
+            $psi_cfg = psi_google_config((int)$bloqueio['psicologa_id'], $pdo);
+            psi_google_deletar_evento(
+                $bloqueio['google_event_id'],
+                (int)$bloqueio['psicologa_id'],
+                $psi_cfg['clinica_id'],
+                $pdo
+            );
+        } catch (Throwable $e) {
+            error_log('[GCal PSI delete bloqueio] ' . $e->getMessage());
+        }
+    }
+
     $pdo->prepare('DELETE FROM bloqueios WHERE id = ?')->execute([$id]);
     auditar((string)$payload['sub'], 'excluir', 'bloqueios', $id, $bloqueio, null, $clinica_id);
     json_ok(['excluido' => true]);

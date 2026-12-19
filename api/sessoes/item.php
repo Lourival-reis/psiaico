@@ -123,6 +123,31 @@ if ($method === 'PUT') {
     $stmtD->execute([$id]);
     $depois = $stmtD->fetch();
     auditar((string)$payload['sub'], 'atualizar', 'sessoes', $id, $antes, $depois, $clinica_id);
+
+    // Cancelamento: remove eventos do Google Calendar
+    $status_novo = $b['status'] ?? null;
+    if (in_array($status_novo, ['cancelada_paciente', 'cancelada_clinica'], true)) {
+        require_once __DIR__ . '/../../includes/google_calendar.php';
+        require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+        try {
+            // Calendário da clínica
+            if (!empty($antes['google_event_id'])) {
+                google_deletar_evento($antes['google_event_id'], $clinica_id, $pdo);
+            }
+            // Calendário pessoal da profissional
+            if (!empty($antes['google_psi_event_id'])) {
+                psi_google_deletar_evento(
+                    $antes['google_psi_event_id'],
+                    (int)$antes['psicologa_id'],
+                    $clinica_id,
+                    $pdo
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[Google Calendar cancel] ' . $e->getMessage());
+        }
+    }
+
     json_ok($depois);
 }
 

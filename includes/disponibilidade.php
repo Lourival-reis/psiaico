@@ -68,8 +68,13 @@ function buscar_horarios(
     $disponibilidades = $stmt->fetchAll();
     if (!$disponibilidades) return [];
 
-    // Buscar bloqueios no período (psicóloga + sala)
+    // Buscar bloqueios no período (psicóloga + sala + Google Calendar pessoal)
     $bloqueios = _buscar_bloqueios($pdo, $psicologa_id, $data_inicio, $data_fim);
+    require_once __DIR__ . '/google_calendar_psicologa.php';
+    $google_busy = psi_google_buscar_ocupados($psicologa_id, $data_inicio, $data_fim, $pdo);
+    if ($google_busy) {
+        $bloqueios = array_merge($bloqueios, $google_busy);
+    }
 
     // Buscar sessões não canceladas no período
     $sessoes_ocupadas = _buscar_sessoes_ocupadas($pdo, $psicologa_id, $data_inicio, $data_fim, $intervalo_min);

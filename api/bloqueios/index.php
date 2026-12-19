@@ -70,6 +70,30 @@ if ($method === 'POST') {
     $id   = $pdo->lastInsertId();
     $novo = $pdo->query("SELECT * FROM bloqueios WHERE id = $id")->fetch();
     auditar((string)$payload['sub'], 'criar', 'bloqueios', $id, null, $novo, $clinica_id);
+
+    // Sincroniza com Google Calendar da profissional
+    if ($psi_id) {
+        require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+        try {
+            $psi_cfg = psi_google_config((int)$psi_id, $pdo);
+            if ($psi_cfg['sync_enabled'] && !empty($psi_cfg['refresh_token'])) {
+                $psi_event_id = psi_google_criar_evento([
+                    'inicio'    => $b['inicio'],
+                    'fim'       => $b['fim'],
+                    'titulo'    => 'Bloqueio — ' . ($b['motivo'] ?? 'Indisponível'),
+                    'descricao' => $b['motivo'] ?? '',
+                ], (int)$psi_id, $psi_cfg['clinica_id'], $pdo);
+                if ($psi_event_id) {
+                    $pdo->prepare('UPDATE bloqueios SET google_event_id = ? WHERE id = ?')
+                        ->execute([$psi_event_id, $id]);
+                    $novo['google_event_id'] = $psi_event_id;
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[GCal PSI bloqueio] ' . $e->getMessage());
+        }
+    }
+
     json_ok($novo, 201);
 }
 

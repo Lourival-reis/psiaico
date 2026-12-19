@@ -162,32 +162,49 @@ if ($method === 'POST') {
 
     // 10. Google Calendar + Meet
     require_once __DIR__ . '/../../includes/google_calendar.php';
+    require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
     try {
+        $stmtNm = $pdo->prepare('SELECT nome_exibicao FROM psicologas WHERE id = ?');
+        $stmtNm->execute([$psicologa_id]);
+        $psicologa_nome = $stmtNm->fetchColumn() ?: '';
+
+        $stmtPac = $pdo->prepare('SELECT nome_registro, nome_social, email FROM pacientes WHERE id = ?');
+        $stmtPac->execute([$paciente_id]);
+        $pac_row       = $stmtPac->fetch();
+        $paciente_nome = ($pac_row['nome_social'] ?: $pac_row['nome_registro']) ?? '';
+
+        // Calendário da clínica (Meet)
         $dados_evento = [
             'inicio'         => $inicio_dt->format('Y-m-d H:i:s'),
             'fim'            => $fim_dt->format('Y-m-d H:i:s'),
             'tipo_nome'      => $tipo['nome'] ?? '',
-            'psicologa_nome' => '',
-            'paciente_nome'  => '',
+            'psicologa_nome' => $psicologa_nome,
+            'paciente_nome'  => $paciente_nome,
             'modalidade'     => $modalidade,
+            'paciente_email' => $pac_row['email'] ?? null,
         ];
-
-        $stmtNm = $pdo->prepare('SELECT nome_exibicao FROM psicologas WHERE id = ?');
-        $stmtNm->execute([$psicologa_id]);
-        $dados_evento['psicologa_nome'] = $stmtNm->fetchColumn() ?: '';
-
-        $stmtPac = $pdo->prepare('SELECT nome_registro, nome_social, email FROM pacientes WHERE id = ?');
-        $stmtPac->execute([$paciente_id]);
-        $pac_row = $stmtPac->fetch();
-        $dados_evento['paciente_nome']  = ($pac_row['nome_social'] ?: $pac_row['nome_registro']) ?? '';
-        $dados_evento['paciente_email'] = $pac_row['email'] ?? null;
-
         $evento = google_criar_evento($dados_evento, $clinica_id, $pdo);
         if ($evento) {
             $pdo->prepare('UPDATE sessoes SET meet_link = ?, google_event_id = ? WHERE id = ?')
                 ->execute([$evento['meet_link'], $evento['event_id'], $newId]);
             $nova['meet_link']       = $evento['meet_link'];
             $nova['google_event_id'] = $evento['event_id'];
+        }
+
+        // Calendário pessoal da profissional
+        $psi_cfg = psi_google_config($psicologa_id, $pdo);
+        if ($psi_cfg['sync_enabled'] && !empty($psi_cfg['refresh_token'])) {
+            $psi_event_id = psi_google_criar_evento([
+                'inicio'    => $inicio_dt->format('Y-m-d H:i:s'),
+                'fim'       => $fim_dt->format('Y-m-d H:i:s'),
+                'titulo'    => ($tipo['nome'] ?? 'Sessão') . ' — ' . $paciente_nome,
+                'descricao' => 'Paciente: ' . $paciente_nome . "\nModalidade: " . $modalidade,
+            ], $psicologa_id, $clinica_id, $pdo);
+            if ($psi_event_id) {
+                $pdo->prepare('UPDATE sessoes SET google_psi_event_id = ? WHERE id = ?')
+                    ->execute([$psi_event_id, $newId]);
+                $nova['google_psi_event_id'] = $psi_event_id;
+            }
         }
     } catch (Throwable $e) {
         error_log('[Google Calendar] ' . $e->getMessage());

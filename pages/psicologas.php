@@ -291,6 +291,15 @@ include __DIR__ . '/../components/layout.php';
               <button type="button" class="btn btn-primary btn-sm" onclick="adicionarHorario()">Adicionar</button>
             </div>
           </div>
+
+          <!-- Google Calendar Sync -->
+          <div id="google-sync-section" style="display:none;margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;">
+              <svg width="18" height="18" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M43.6 20.1H42V20H24v8h11.3C33.9 32.2 29.4 35 24 35c-6.1 0-11-4.9-11-11s4.9-11 11-11c2.8 0 5.3 1 7.2 2.7l5.7-5.7C33.6 7.1 29.1 5 24 5 13 5 4 14 4 25s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" fill="#FFC107"/><path d="M6.3 15.5l6.6 4.8C14.6 16.6 19 14 24 14c2.8 0 5.3 1 7.2 2.7l5.7-5.7C33.6 7.1 29.1 5 24 5c-7.6 0-14.3 4.3-17.7 10.5z" fill="#FF3D00"/><path d="M24 45c5 0 9.5-1.9 12.9-5l-6-5.1A11.9 11.9 0 0 1 24 37c-5.3 0-9.8-3.6-11.3-8.5l-6.6 5C9.5 40.5 16.2 45 24 45z" fill="#4CAF50"/><path d="M43.6 20.1H42V20H24v8h11.3c-.7 2-2 3.7-3.7 5l6 5.1C37.3 35.9 44 31 44 25c0-1.3-.1-2.6-.4-3.9z" fill="#1976D2"/></svg>
+              <strong style="font-size:.9rem;">Google Calendar</strong>
+            </div>
+            <div id="google-sync-status"></div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -473,6 +482,7 @@ async function editarPsi(id) {
   renderConveniosTab(p.convenios || []);
   renderAbordagensTab(p.abordagens || []);
   carregarHorarios(p.id);
+  carregarGoogleSync(p.id);
 
   switchTab('dados');
   openModal('modal-psi');
@@ -662,6 +672,93 @@ async function removerHorario(id) {
     toast(r?.message || 'Erro ao remover.', 'error');
   }
 }
+
+// ---- Google Calendar Sync ----
+
+async function carregarGoogleSync(psiId) {
+  const section = document.getElementById('google-sync-section');
+  section.style.display = 'block';
+  const r = await get(`/psicologas/item.php?id=${psiId}`);
+  if (!r?.ok) return;
+  renderGoogleSync(r.data, psiId);
+}
+
+function renderGoogleSync(psi, psiId) {
+  const div = document.getElementById('google-sync-status');
+  const conectado = !!(psi.google_account_email);
+
+  if (!conectado) {
+    div.innerHTML = `
+      <p style="color:var(--text-muted);font-size:.82rem;margin-bottom:.5rem;">
+        Conecte a conta Google da profissional para sincronizar sessões e bloqueios automaticamente.
+      </p>
+      <button type="button" class="btn btn-sm btn-outline" onclick="conectarGooglePsi(${psiId})">
+        Conectar Google Calendar
+      </button>`;
+    return;
+  }
+
+  div.innerHTML = `
+    <div style="display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;">
+      <span class="badge badge-green" style="font-size:.75rem;">Conectado</span>
+      <span style="font-size:.82rem;color:var(--text-muted);">${psi.google_account_email}</span>
+    </div>
+    <label style="display:flex;align-items:center;gap:.5rem;margin-top:.5rem;cursor:pointer;font-size:.875rem;">
+      <input type="checkbox" id="google-sync-toggle" ${psi.google_sync_enabled ? 'checked' : ''}
+             onchange="toggleGoogleSync(${psiId}, this.checked)">
+      Sincronização ativa
+    </label>
+    <div style="margin-top:.5rem;">
+      <button type="button" class="btn btn-sm btn-ghost" style="color:var(--danger);font-size:.8rem;"
+              onclick="desconectarGooglePsi(${psiId})">
+        Desconectar
+      </button>
+    </div>`;
+}
+
+function conectarGooglePsi(psiId) {
+  const token = Auth.token;
+  if (!token) { toast('Sessão expirada. Faça login novamente.', 'error'); return; }
+  window.location.href = `${window.APP_BASE}/api/google/psicologa_connect.php?t=${encodeURIComponent(token)}&psicologa_id=${psiId}`;
+}
+
+async function toggleGoogleSync(psiId, enabled) {
+  const r = await fetch(`${window.APP_BASE}/api/google/psicologa_connect.php?psicologa_id=${psiId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + Auth.token },
+    body: JSON.stringify({ google_sync_enabled: enabled }),
+  }).then(res => res.json()).catch(() => null);
+  if (!r?.ok) toast('Erro ao alterar sincronização.', 'error');
+  else toast(enabled ? 'Sincronização ativada.' : 'Sincronização pausada.', 'success');
+}
+
+async function desconectarGooglePsi(psiId) {
+  if (!confirm('Desconectar o Google Calendar desta profissional?')) return;
+  const r = await fetch(`${window.APP_BASE}/api/google/psicologa_connect.php?psicologa_id=${psiId}`, {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + Auth.token },
+  }).then(res => res.json()).catch(() => null);
+  if (r?.ok) {
+    toast('Google Calendar desconectado.', 'success');
+    carregarGoogleSync(psiId);
+  } else {
+    toast('Erro ao desconectar.', 'error');
+  }
+}
+
+// Exibe toast de sucesso/erro do callback OAuth
+(function() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('google_psi_success')) {
+    toast('Google Calendar conectado com sucesso!', 'success');
+    const psiId = params.get('psi_id');
+    if (psiId) setTimeout(() => editarPsi(parseInt(psiId)), 400);
+    history.replaceState({}, '', window.location.pathname);
+  } else if (params.get('google_psi_error')) {
+    toast('Erro ao conectar Google: ' + params.get('google_psi_error'), 'error');
+    history.replaceState({}, '', window.location.pathname);
+  }
+})();
 
 document.getElementById('btn-excluir-psi').addEventListener('click', excluirPsi);
 
