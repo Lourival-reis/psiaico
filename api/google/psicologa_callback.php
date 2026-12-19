@@ -8,8 +8,10 @@ require_once __DIR__ . '/../../includes/config.php';
 require_once __DIR__ . '/../../includes/db.php';
 require_once __DIR__ . '/../../includes/google_calendar.php';
 
-$base          = defined('APP_BASE') ? APP_BASE : '/psiaico';
-$redirect_page = $base . '/pages/psicologas.php';
+$base = defined('APP_BASE') ? APP_BASE : '/psiaico';
+// Redirect para psicologas.php (admin) ou minha-conta.php (profissional)
+// Determinado após validar state; fallback inicial para minha-conta
+$redirect_page = $base . '/pages/minha-conta.php';
 
 // Erros retornados pelo Google
 if (!empty($_GET['error'])) {
@@ -42,10 +44,17 @@ if (!hash_equals($hmac_esperado, $hmac_recebido)) {
 
 $pdo = db();
 
-// Busca clinica_id e verifica que a profissional existe
-$stmtPsi = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
+// Busca clinica_id, perfil original e verifica que a profissional existe
+$stmtPsi = $pdo->prepare('SELECT p.clinica_id, u.perfil
+    FROM psicologas p
+    LEFT JOIN usuarios u ON u.psicologa_id = p.id
+    WHERE p.id = ? LIMIT 1');
 $stmtPsi->execute([$psicologa_id]);
 $psi_row = $stmtPsi->fetch();
+// Redireciona admin de volta para psicologas.php, profissional para minha-conta.php
+if (($psi_row['perfil'] ?? '') !== 'psicologa') {
+    $redirect_page = $base . '/pages/psicologas.php';
+}
 if (!$psi_row) {
     header('Location: ' . $redirect_page . '?google_psi_error=psicologa_not_found');
     exit;
@@ -125,5 +134,6 @@ $pdo->prepare(
      WHERE id = ?'
 )->execute([$access_token, $refresh_token, $expiry, $google_email, $psicologa_id]);
 
-header('Location: ' . $redirect_page . '?google_psi_success=1&psi_id=' . $psicologa_id);
+$success_params = '?google_psi_success=1&psi_id=' . $psicologa_id;
+header('Location: ' . $redirect_page . $success_params);
 exit;

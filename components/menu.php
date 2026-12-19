@@ -17,6 +17,7 @@ $menus = [
         ['label' => 'Minha Agenda', 'href' => 'agenda',       'icon' => 'calendar'],
         ['label' => 'Pacientes',    'href' => 'pacientes',    'icon' => 'users'],
         ['label' => 'Bloqueios',    'href' => 'bloqueios',    'icon' => 'slash'],
+        ['label' => 'Minha Conta',  'href' => 'minha-conta',  'icon' => 'settings'],
     ],
     'financeiro' => [
         ['label' => 'Dashboard',    'href' => 'dashboard',    'icon' => 'home'],

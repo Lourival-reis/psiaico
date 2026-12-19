@@ -10,9 +10,12 @@ require_once __DIR__ . '/../../includes/auditoria.php';
 
 $payload    = auth_required();
 $method     = $_SERVER['REQUEST_METHOD'];
-$id         = (int)($_GET['id'] ?? 0);
 $pdo        = db();
 $clinica_id = clinica_id($payload);
+
+// ?me=1 — profissional busca seus próprios dados pelo JWT
+$me = !empty($_GET['me']) && $payload['perfil'] === 'psicologa';
+$id = $me ? (int)($payload['psi_id'] ?? 0) : (int)($_GET['id'] ?? 0);
 
 if (!$id) json_error('ID inválido.', 400);
 
