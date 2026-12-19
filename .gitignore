@@ -33,6 +33,14 @@ Thumbs.db
 # Exceção: logos oficiais da aplicação
 !assets/img/logo.jpeg
 !assets/img/logo.png
+# Exceção: favicons na raiz
+!favicon-16x16.png
+!favicon-32x32.png
+!favicon-48x48.png
+!apple-touch-icon.png
+!icon-192.png
+!icon-512.png
+!icon-maskable-512.png
 
 # SQL de dump com dados reais
 sql/dump_*.sql

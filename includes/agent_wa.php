@@ -26,10 +26,13 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     $pdo      = db();
     $conversa = _wa_carregar_conversa($telefone, $clinica_id, $pdo);
 
-    $historico   = $conversa['historico'] ?? [];
+    $historico_anterior = $conversa['historico'] ?? [];
+    $nova_conversa      = empty($historico_anterior);
+
+    $historico   = $historico_anterior;
     $historico[] = ['role' => 'user', 'content' => $texto];
 
-    $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone);
+    $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone, $nova_conversa);
 
     ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
         _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo);
@@ -268,7 +271,7 @@ function _wa_chamar_claude(array $messages, string $system, array $ferramentas):
 
 // ── System Prompt ─────────────────────────────────────────────────────────────
 
-function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_remetente = ''): string {
+function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_remetente = '', bool $nova_conversa = false): string {
     $pdo  = db();
     $stmt = $pdo->prepare('SELECT nome FROM clinicas WHERE id = ?');
     $stmt->execute([$clinica_id]);
@@ -334,11 +337,17 @@ function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_re
         ? "REGRAS DA CLÍNICA (prioridade máxima — seguir sempre, sobrepõem qualquer padrão abaixo):\n{$prompt_clinica}\n\n"
         : '';
 
+    $bloco_conversa = $nova_conversa
+        ? "ESTA É UMA NOVA CONVERSA (primeira mensagem). Siga obrigatoriamente as regras de SAUDAÇÃO abaixo — apresente-se ao paciente nesta resposta."
+        : "CONVERSA EM ANDAMENTO (já houve troca de mensagens). NÃO se reapresente — continue naturalmente.";
+
     return <<<PROMPT
 Você é {$nome_agente}, assistente virtual da {$nome_clinica}, uma clínica de psicologia.
 {$bloco_profissional_unica}{$bloco_fone}
 
-{$bloco_clinica}DATA DE HOJE: {$hoje} ({$hoje_nome})
+{$bloco_clinica}{$bloco_conversa}
+
+DATA DE HOJE: {$hoje} ({$hoje_nome})
 Use esta data para calcular referências como "amanhã", "semana que vem", "quarta da próxima semana", etc., e passe as datas calculadas (formato YYYY-MM-DD) para as ferramentas.
 
 Você atende pelo WhatsApp e pode ajudar com:
@@ -394,14 +403,17 @@ FLUXO DE AGENDAMENTO:
 - Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
 - Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
-- Se não houver horários disponíveis e a clínica tiver apenas UMA profissional ativa, NÃO ofereça outras profissionais — informe que não há horários disponíveis no momento e sugira que a equipe entrará em contato para agendar.
+- Se buscar_horarios_disponiveis retornar "sem_disponibilidades: true": a profissional ainda não configurou sua agenda na plataforma. Informe isso ao paciente com clareza ("a agenda da [nome] ainda não está disponível para agendamento online") e oriente a entrar em contato diretamente com a clínica.
+- Se buscar_horarios_disponiveis retornar horarios vazio mas "sem_disponibilidades: false": a agenda está configurada mas sem vagas nos próximos 60 dias. Informe que não há horários disponíveis no momento e pergunte se o paciente deseja ser avisado quando uma vaga abrir (neste caso, oriente a contatar a clínica).
 
 CONVÊNIO NO AGENDAMENTO (regra obrigatória):
 - buscar_paciente_por_telefone retorna "convenio_id" e "convenio_nome" do paciente.
-- Se convenio_id NÃO for nulo: SEMPRE pergunte ao paciente antes de confirmar o horário:
-  "Sua sessão será pelo convênio [convenio_nome] ou particular?"
-  - Se escolher o convênio: passe convenio_id em criar_agendamento.
-  - Se escolher particular: omita convenio_id (não envie o campo).
+- Se convenio_id NÃO for nulo:
+  1. Chame buscar_convenios IMEDIATAMENTE para obter as instruções desse convênio (campo "instrucoes").
+  2. Leia e siga à risca o campo "instrucoes" do convênio — ele define regras de valor, copay, cobertura e o que informar ao paciente. Essas instruções têm prioridade sobre qualquer padrão.
+  3. SEMPRE pergunte ao paciente: "Sua sessão será pelo convênio [convenio_nome] ou particular?"
+     - Se escolher o convênio: passe convenio_id em criar_agendamento e aplique as instruções do convênio.
+     - Se escolher particular: omita convenio_id (não envie o campo).
 - Se convenio_id for nulo: o paciente não tem convênio — use particular automaticamente, sem perguntar.
 
 CONFIRMAÇÃO DE AGENDAMENTO (regra obrigatória):
@@ -771,6 +783,13 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 
     _wa_log_agent('buscar_horarios resultado', ['slots' => count($slots)]);
 
+    if (empty($slots) && !$data_inicio && !$data_fim) {
+        // Sem slots nos próximos 14 dias — tenta ampliar para 60 dias antes de desistir
+        $fim_ampliado = date('Y-m-d', strtotime('+60 days'));
+        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], $max);
+        _wa_log_agent('buscar_horarios ampliado 60d', ['slots' => count($slots)]);
+    }
+
     if (empty($slots)) {
         // Diagnóstico: verifica se a profissional tem disponibilidade cadastrada
         $pdo  = db();
@@ -800,10 +819,20 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
             'total_profissionais_ativas'   => $total_profissionais,
         ]);
 
+        if ($total_disp === 0) {
+            return [
+                'horarios'              => [],
+                'total_profissionais'   => $total_profissionais,
+                'sem_disponibilidades'  => true,
+                'mensagem'              => 'A profissional ainda não possui horários de atendimento configurados na plataforma.',
+            ];
+        }
+
         return [
             'horarios'             => [],
             'total_profissionais'  => $total_profissionais,
-            'mensagem'             => 'Nenhum horário disponível nos próximos 14 dias para esta combinação.',
+            'sem_disponibilidades' => false,
+            'mensagem'             => 'Nenhum horário disponível nos próximos 60 dias para esta combinação.',
         ];
     }
 

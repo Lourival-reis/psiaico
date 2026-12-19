@@ -13,6 +13,12 @@ if (!isset($usuario_nome))    $usuario_nome    = '';
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><?= htmlspecialchars($titulo) ?> — PsiAiCo</title>
+  <link rel="icon" href="<?= APP_BASE ?>/favicon.ico" sizes="48x48">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= APP_BASE ?>/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="<?= APP_BASE ?>/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="<?= APP_BASE ?>/apple-touch-icon.png">
+  <link rel="manifest" href="<?= APP_BASE ?>/site.webmanifest">
+  <meta name="theme-color" content="#4a7e7a">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="<?= APP_BASE ?>/assets/css/app.css?v=<?= filemtime(__DIR__ . '/../assets/css/app.css') ?>">
