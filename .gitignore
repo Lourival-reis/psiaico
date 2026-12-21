@@ -50,8 +50,11 @@ sql/backup_*.sql
 # Testes — não deploiar
 tests/
 
-# Diagnóstico — não deploiar
+# Diagnóstico e migração — não deploiar
 api/diag.php
+migrate_v2.php
+sql/migration_v2_prod.sql
+sql/schema_v2_prod.sql
 
 # Claude Code — não versionar configurações locais
 .claude/settings.local.json
