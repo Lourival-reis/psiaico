@@ -5,6 +5,7 @@ node_modules/
 
 # Configuração com credenciais — nunca commitar
 includes/config.php
+includes/config.server.php
 
 # Logs
 *.log
@@ -45,3 +46,12 @@ Thumbs.db
 # SQL de dump com dados reais
 sql/dump_*.sql
 sql/backup_*.sql
+
+# Testes — não deploiar
+tests/
+
+# Diagnóstico — não deploiar
+api/diag.php
+
+# Claude Code — não versionar configurações locais
+.claude/settings.local.json

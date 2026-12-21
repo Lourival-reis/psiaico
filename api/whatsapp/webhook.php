@@ -78,11 +78,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_once __DIR__ . '/../../includes/whatsapp.php';
     require_once __DIR__ . '/../../includes/agent_wa.php';
 
-    // Valida assinatura X-Hub-Signature-256 quando presente
-    // A Meta envia sempre; requisição sem assinatura é aceita apenas sem o segredo configurado
+    // Valida assinatura X-Hub-Signature-256
+    // Quando META_APP_SECRET está configurado, a assinatura é SEMPRE obrigatória
     $raw = file_get_contents('php://input');
     $sig_header = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
-    if ($sig_header && defined('META_APP_SECRET') && META_APP_SECRET !== 'SUA_META_APP_SECRET') {
+    if (defined('META_APP_SECRET') && META_APP_SECRET !== 'SUA_META_APP_SECRET') {
+        if (!$sig_header) {
+            _wa_log('POST assinatura AUSENTE', ['ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+            http_response_code(403);
+            exit;
+        }
         $expected = 'sha256=' . hash_hmac('sha256', $raw, META_APP_SECRET);
         if (!hash_equals($expected, $sig_header)) {
             _wa_log('POST assinatura INVÁLIDA', ['ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
@@ -195,9 +200,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (!$texto) continue;
 
-                // Deduplicação — evita processar a mesma mensagem duas vezes
-                if (_wa_ja_processada($message_id)) continue;
-                _wa_marcar_processada($message_id);
+                // Deduplicação atômica — INSERT IGNORE retorna false se já existia
+                if (!_wa_marcar_processada($message_id)) continue;
 
                 // Marca como lida (duplo check azul)
                 wa_mark_read($message_id, $clinica_id);
@@ -221,20 +225,18 @@ http_response_code(405);
 
 // ── Deduplicação de mensagens ─────────────────────────────────────────────────
 
-function _wa_ja_processada(string $message_id): bool {
+/**
+ * Tenta marcar a mensagem como processada de forma atômica via INSERT IGNORE.
+ * Retorna true se foi inserida agora (mensagem nova), false se já existia (duplicata).
+ */
+function _wa_marcar_processada(string $message_id): bool {
     if (!$message_id) return false;
-    $pdo  = db();
-    $stmt = $pdo->prepare('SELECT 1 FROM whatsapp_mensagens WHERE message_id = ?');
-    $stmt->execute([$message_id]);
-    return (bool)$stmt->fetch();
-}
-
-function _wa_marcar_processada(string $message_id): void {
-    if (!$message_id) return;
     try {
-        db()->prepare('INSERT IGNORE INTO whatsapp_mensagens (message_id) VALUES (?)')
-            ->execute([$message_id]);
+        $stmt = db()->prepare('INSERT IGNORE INTO whatsapp_mensagens (message_id) VALUES (?)');
+        $stmt->execute([$message_id]);
+        return $stmt->rowCount() === 1;
     } catch (Throwable $e) {
-        // Ignora — constraint UNIQUE garante idempotência
+        // Em caso de erro de DB, permite processamento para não perder mensagens
+        return true;
     }
 }

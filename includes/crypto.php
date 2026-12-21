@@ -4,7 +4,7 @@
 require_once __DIR__ . '/config.php';
 
 if (!defined('CLINICAL_KEY')) {
-    define('CLINICAL_KEY', 'psiaico_clinical_default_key_change_in_prod');
+    throw new RuntimeException('CLINICAL_KEY não está configurada. Defina-a em config.php ou config.server.php antes de usar dados clínicos.');
 }
 
 function clinical_encrypt(string $plaintext, int $clinica_id): string {

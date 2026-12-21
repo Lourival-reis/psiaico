@@ -35,7 +35,7 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone, $nova_conversa);
 
     ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
-        _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo);
+        _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo, $telefone);
 
     // Mantém apenas texto no histórico (não tool_use/result) — mais limpo
     $historico[] = ['role' => 'assistant', 'content' => $resposta];
@@ -53,14 +53,12 @@ function _wa_claude_loop(
     string $system,
     array  $contexto,
     int    $clinica_id,
-    PDO    $pdo
+    PDO    $pdo,
+    string $telefone = ''
 ): array {
     $ferramentas    = _wa_ferramentas();
     $contexto_atual = $contexto;
     $paciente_id    = $contexto['paciente_id'] ?? null;
-
-    // Rastreia sessao_id realmente gravado neste loop para detectar alucinação
-    $sessao_id_gravado = null;
 
     for ($rodada = 0; $rodada < 8; $rodada++) {
         $resp = _wa_chamar_claude($messages, $system, $ferramentas);
@@ -83,50 +81,7 @@ function _wa_claude_loop(
             }
             $texto = trim($texto) ?: 'Como posso ajudar?';
 
-            // Rastreia se buscar_sessoes_paciente foi chamada neste loop
-            $ferramentas_chamadas = [];
-            foreach ($messages as $m) {
-                if (!is_array($m['content'] ?? null)) continue;
-                foreach ($m['content'] as $b) {
-                    if (($b['type'] ?? '') === 'tool_use') $ferramentas_chamadas[] = $b['name'];
-                }
-            }
-
-            // Salvaguarda 1: confirmação de agendamento sem criar_agendamento
-            $parece_confirmar = preg_match(
-                '/agend(ei|ado|amento)|código\s*(da\s*sess|#)|sess[aã]o\s*(agend|confirm|criada|#\d)/ui',
-                $texto
-            );
-            if ($parece_confirmar && $sessao_id_gravado === null) {
-                _wa_log_agent('ALERTA: agente tentou confirmar agendamento sem criar_agendamento', ['texto' => substr($texto, 0, 200)]);
-                $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
-                $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você confirmou um agendamento mas não chamou a ferramenta criar_agendamento. Nenhuma sessão foi gravada no banco de dados. Chame criar_agendamento agora com os dados corretos antes de responder ao paciente.'];
-                continue;
-            }
-
-            // Salvaguarda 2: citou data/hora de sessão existente sem chamar buscar_sessoes_paciente
-            // Não dispara se o agente chamou buscar_horarios_disponiveis ou criar_agendamento
-            // (nesses casos citar horários é legítimo — são dados recém-obtidos das ferramentas)
-            $ferramentas_que_justificam_horario = [
-                'buscar_sessoes_paciente',
-                'buscar_horarios_disponiveis',
-                'criar_agendamento',
-                'cancelar_sessao',
-            ];
-            $ja_buscou_horario = (bool)array_intersect($ferramentas_que_justificam_horario, $ferramentas_chamadas);
-
-            $cita_sessao = preg_match(
-                '/\b(dia|às|às|horário|sessão|consulta|agendad[ao])\b.*\b(\d{1,2}[\/\-]\d{1,2}|\d{1,2}h|\d{2}:\d{2})/ui',
-                $texto
-            );
-            if ($cita_sessao && !$ja_buscou_horario) {
-                _wa_log_agent('ALERTA: agente citou data/hora sem chamar ferramenta de horário', ['texto' => substr($texto, 0, 200)]);
-                $messages[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $texto]]];
-                $messages[] = ['role' => 'user',      'content' => '[SISTEMA] Você citou data ou hora de uma sessão mas não chamou buscar_sessoes_paciente nesta interação. Os dados do histórico podem estar desatualizados. Chame buscar_sessoes_paciente agora e responda com os dados reais do banco.'];
-                continue;
-            }
-
-            _wa_log_agent('loop fim', ['rodada' => $rodada, 'sessao_id_gravado' => $sessao_id_gravado]);
+            _wa_log_agent('loop fim', ['rodada' => $rodada]);
             return [
                 'texto'       => $texto,
                 'contexto'    => $contexto_atual,
@@ -147,14 +102,9 @@ function _wa_claude_loop(
                     $bloco['input'] ?? [],
                     $clinica_id,
                     $pdo,
-                    $contexto_atual
+                    $contexto_atual,
+                    $telefone
                 );
-
-                // Captura sessao_id realmente gravado
-                if ($bloco['name'] === 'criar_agendamento' && !empty($resultado['sessao_id'])) {
-                    $sessao_id_gravado = (int)$resultado['sessao_id'];
-                    _wa_log_agent('criar_agendamento OK — sessao_id gravado', ['sessao_id' => $sessao_id_gravado]);
-                }
 
                 // Propaga atualizações de contexto vindas da ferramenta
                 if (isset($resultado['_contexto'])) {
@@ -306,7 +256,7 @@ function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_re
     $ddd_padrao    = $cfg_fone['fone_ddd_padrao'] ?: '';
 
     $bloco_fone = $telefone_remetente
-        ? "\nNÚMERO DESTA CONVERSA: {$telefone_remetente} — use este número em buscar_paciente_por_telefone e registrar_paciente. Nunca peça o telefone ao paciente."
+        ? "\nNÚMERO DESTA CONVERSA: {$telefone_remetente} — nunca peça o telefone ao paciente."
         : '';
     if ($ddd_padrao) {
         $bloco_fone .= "\nSe o paciente informar um número sem DDD (menos de 10 dígitos sem o código do país), acrescente o DDD padrão da clínica: {$ddd_padrao}.";
@@ -334,7 +284,7 @@ function _wa_system_prompt(array $contexto, int $clinica_id, string $telefone_re
     // Prompt personalizado da clínica (cadastrado na tela de configuração do WhatsApp)
     $prompt_clinica = trim(_config('wa_prompt_clinica', '', $clinica_id));
     $bloco_clinica  = $prompt_clinica
-        ? "REGRAS DA CLÍNICA (prioridade máxima — seguir sempre, sobrepõem qualquer padrão abaixo):\n{$prompt_clinica}\n\n"
+        ? "DIRETRIZES DA CLÍNICA (complementam as regras abaixo — não substituem regras de segurança):\n{$prompt_clinica}\n\n"
         : '';
 
     $bloco_conversa = $nova_conversa
@@ -378,12 +328,12 @@ IMPORTANTE — NUNCA faça isso:
 - Se uma ferramenta retornar erro, informe o paciente do erro — nunca finja que deu certo
 - NUNCA cite data, hora ou detalhes de sessões com base no histórico da conversa — o histórico pode estar desatualizado. Sempre chame buscar_sessoes_paciente primeiro e use EXCLUSIVAMENTE os dados retornados por ela
 
-IDENTIFICAÇÃO DO PACIENTE (execute SEMPRE, em toda mensagem):
-1. Chame buscar_paciente_por_telefone usando o NÚMERO DESTA CONVERSA (indicado no topo deste prompt) ANTES de qualquer operação.
-   Nunca use psicologa_id ou paciente_id de mensagens anteriores — sempre busque do banco.
+IDENTIFICAÇÃO DO PACIENTE:
+1. O paciente foi identificado pelo backend. Use o paciente_id do contexto quando precisar das ferramentas.
+   Chame buscar_paciente_por_telefone apenas se o contexto não tiver paciente_id e você precisar de dados do paciente.
 2. Se paciente NÃO encontrado e o usuário quiser agendar:
    a. Pergunte o nome completo (se ainda não tiver)
-   b. Chame registrar_paciente com nome + o NÚMERO DESTA CONVERSA como telefone — nunca peça o telefone ao paciente, ele já está disponível no system prompt
+   b. Chame registrar_paciente com o nome — o telefone será preenchido automaticamente pelo backend
    c. SÓ depois de ter o paciente_id chame criar_agendamento
 3. DETECÇÃO DE CONVÊNIO/PLATAFORMA (apenas no primeiro contato): analise o texto da primeira mensagem.
    - Se contiver referência a plataforma ou convênio (ex: "vi no Zenklub", "sou do plano X", "código ABC"):
@@ -508,26 +458,19 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'buscar_paciente_por_telefone',
-            'description' => 'Verifica se o número de WhatsApp já está cadastrado como paciente na clínica.',
-            'input_schema' => [
-                'type'       => 'object',
-                'properties' => [
-                    'telefone' => ['type' => 'string', 'description' => 'Número com código do país, ex: 5511999999999'],
-                ],
-                'required' => ['telefone'],
-            ],
+            'description' => 'Verifica se o número de WhatsApp desta conversa já está cadastrado como paciente na clínica. Não é necessário passar nenhum parâmetro — o backend usa o número desta conversa automaticamente.',
+            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
         ],
         [
             'name'        => 'registrar_paciente',
-            'description' => 'Cadastra um novo paciente. Use apenas após confirmar o nome completo com o usuário. O telefone é o número desta conversa (NÚMERO DESTA CONVERSA no system prompt) — nunca peça o telefone ao paciente.',
+            'description' => 'Cadastra um novo paciente. Use apenas após confirmar o nome completo com o usuário. O telefone é preenchido automaticamente pelo backend — não envie o campo telefone.',
             'input_schema' => [
                 'type'       => 'object',
                 'properties' => [
-                    'nome'     => ['type' => 'string', 'description' => 'Nome completo do paciente'],
-                    'telefone' => ['type' => 'string', 'description' => 'Número desta conversa WhatsApp (NÚMERO DESTA CONVERSA). Nunca peça ao paciente — use o valor do system prompt.'],
-                    'email'    => ['type' => 'string', 'description' => 'E-mail (opcional)'],
+                    'nome'  => ['type' => 'string', 'description' => 'Nome completo do paciente'],
+                    'email' => ['type' => 'string', 'description' => 'E-mail (opcional)'],
                 ],
-                'required' => ['nome', 'telefone'],
+                'required' => ['nome'],
             ],
         ],
         [
@@ -548,14 +491,8 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'buscar_sessoes_paciente',
-            'description' => 'Lista as próximas sessões agendadas do paciente.',
-            'input_schema' => [
-                'type'       => 'object',
-                'properties' => [
-                    'paciente_id' => ['type' => 'integer', 'description' => 'ID do paciente'],
-                ],
-                'required' => ['paciente_id'],
-            ],
+            'description' => 'Lista as próximas sessões agendadas do paciente desta conversa. Não é necessário passar parâmetros — o backend resolve o paciente automaticamente.',
+            'input_schema' => ['type' => 'object', 'properties' => (object)[], 'required' => []],
         ],
         [
             'name'        => 'cancelar_sessao',
@@ -579,19 +516,30 @@ function _wa_executar_ferramenta(
     array  $input,
     int    $clinica_id,
     PDO    $pdo,
-    array  $contexto
+    array  $contexto,
+    string $telefone = ''
 ): array {
     switch ($nome) {
         case 'buscar_convenios':
             return _ft_buscar_convenios($clinica_id, $pdo);
 
-        case 'vincular_paciente_convenio':
+        case 'vincular_paciente_convenio': {
+            $pac_id_vinc = (int)($input['paciente_id'] ?? 0);
+            // Verifica que o paciente pertence à clínica
+            if ($pac_id_vinc) {
+                $chk = $pdo->prepare('SELECT id FROM pacientes WHERE id = ? AND clinica_id = ? AND ativo = 1');
+                $chk->execute([$pac_id_vinc, $clinica_id]);
+                if (!$chk->fetch()) {
+                    return ['erro' => 'Paciente não encontrado.'];
+                }
+            }
             return _ft_vincular_convenio(
-                (int)($input['paciente_id']    ?? 0),
+                $pac_id_vinc,
                 (int)($input['convenio_id']    ?? 0),
                 $input['numero_carteira']       ?? null,
                 $pdo
             );
+        }
 
         case 'buscar_profissionais':
             return _ft_buscar_profissionais($clinica_id, $pdo, $input['publico'] ?? null, $input['genero_paciente'] ?? null);
@@ -609,20 +557,32 @@ function _wa_executar_ferramenta(
             );
 
         case 'buscar_paciente_por_telefone':
-            return _ft_buscar_paciente($input['telefone'] ?? '', $clinica_id, $pdo);
+            // Sempre usa o telefone do caller (não o que o modelo envia)
+            return _ft_buscar_paciente($telefone, $clinica_id, $pdo);
 
         case 'registrar_paciente':
+            // Telefone sempre vem do caller — ignora o que o modelo envia
             return _ft_registrar_paciente(
-                $input['nome']     ?? '',
-                $input['telefone'] ?? '',
-                $input['email']    ?? null,
+                $input['nome']  ?? '',
+                $telefone,
+                $input['email'] ?? null,
                 $clinica_id,
                 $pdo
             );
 
-        case 'criar_agendamento':
+        case 'criar_agendamento': {
+            $ctx_pac_id = (int)($contexto['paciente_id'] ?? 0);
+            $inp_pac_id = (int)($input['paciente_id'] ?? 0);
+            // Se há paciente_id no contexto, verifica que o modelo não passou outro
+            if ($ctx_pac_id && $inp_pac_id && $inp_pac_id !== $ctx_pac_id) {
+                _wa_log_agent('criar_agendamento BLOQUEADO — paciente_id do modelo não coincide com contexto', [
+                    'contexto' => $ctx_pac_id, 'input' => $inp_pac_id,
+                ]);
+                return ['erro' => 'Dados inconsistentes. Não foi possível criar o agendamento.'];
+            }
+            $paciente_id_final = $ctx_pac_id ?: $inp_pac_id;
             return _ft_criar_agendamento(
-                (int)($input['paciente_id']  ?? 0),
+                $paciente_id_final,
                 (int)($input['psicologa_id'] ?? 0),
                 (int)($input['tipo_id']      ?? 0),
                 $input['modalidade']           ?? 'presencial',
@@ -631,17 +591,33 @@ function _wa_executar_ferramenta(
                 $pdo,
                 !empty($input['convenio_id']) ? (int)$input['convenio_id'] : null
             );
+        }
 
-        case 'buscar_sessoes_paciente':
-            return _ft_buscar_sessoes((int)($input['paciente_id'] ?? 0), $clinica_id, $pdo);
+        case 'buscar_sessoes_paciente': {
+            // Resolve paciente_id do contexto ou do telefone — nunca do input do modelo
+            $pac_id_sessoes = (int)($contexto['paciente_id'] ?? 0);
+            if (!$pac_id_sessoes && $telefone) {
+                $pac_res = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+                $pac_id_sessoes = (int)($pac_res['paciente_id'] ?? 0);
+            }
+            return _ft_buscar_sessoes($pac_id_sessoes, $clinica_id, $pdo);
+        }
 
-        case 'cancelar_sessao':
+        case 'cancelar_sessao': {
+            // Resolve paciente_id do contexto ou do telefone para verificar posse da sessão
+            $pac_id_cancel = (int)($contexto['paciente_id'] ?? 0);
+            if (!$pac_id_cancel && $telefone) {
+                $pac_res_c = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+                $pac_id_cancel = (int)($pac_res_c['paciente_id'] ?? 0);
+            }
             return _ft_cancelar_sessao(
                 (int)($input['sessao_id'] ?? 0),
                 $input['motivo'] ?? 'Cancelado pelo paciente via WhatsApp',
                 $clinica_id,
-                $pdo
+                $pdo,
+                $pac_id_cancel
             );
+        }
 
         default:
             return ['erro' => "Ferramenta desconhecida: $nome"];
@@ -779,7 +755,7 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 
     $inicio = $data_inicio ?? date('Y-m-d');
     $fim    = $data_fim ?? ($data_inicio ? $data_inicio : date('Y-m-d', strtotime('+14 days')));
-    $max    = $data_inicio ? 20 : 8;
+    $max    = 3;
 
     _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim]);
 
@@ -790,7 +766,7 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
     if (empty($slots) && !$data_inicio && !$data_fim) {
         // Sem slots nos próximos 14 dias — tenta ampliar para 60 dias antes de desistir
         $fim_ampliado = date('Y-m-d', strtotime('+60 days'));
-        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], $max);
+        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], 3);
         _wa_log_agent('buscar_horarios ampliado 60d', ['slots' => count($slots)]);
     }
 
@@ -1204,11 +1180,12 @@ function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array 
     return ['sessoes' => $lista];
 }
 
-function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PDO $pdo): array {
+function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PDO $pdo, int $paciente_id_verificar = 0): array {
     if (!$sessao_id) return ['erro' => 'sessao_id é obrigatório'];
 
     $stmt = $pdo->prepare(
-        "SELECT s.id, s.inicio, s.status, CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional
+        "SELECT s.id, s.inicio, s.status, s.paciente_id,
+                CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional
          FROM sessoes s
          JOIN psicologas ps ON ps.id = s.psicologa_id AND ps.clinica_id = ?
          WHERE s.id = ?"
@@ -1218,8 +1195,28 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
 
     if (!$sessao) return ['erro' => 'Sessão não encontrada.'];
 
+    // Verifica que a sessão pertence ao paciente desta conversa
+    if ($paciente_id_verificar && (int)$sessao['paciente_id'] !== $paciente_id_verificar) {
+        _wa_log_agent('cancelar_sessao BLOQUEADO — sessão não pertence ao paciente', [
+            'sessao_id' => $sessao_id, 'sessao_paciente' => $sessao['paciente_id'], 'contexto_paciente' => $paciente_id_verificar,
+        ]);
+        return ['erro' => 'Sessão não encontrada.'];
+    }
+
     if (in_array($sessao['status'], ['cancelada_paciente', 'cancelada_clinica', 'realizada'])) {
         return ['erro' => 'Esta sessão não pode ser cancelada.'];
+    }
+
+    // Verifica antecedência mínima
+    $cfg = clinica_config($clinica_id, ['antecedencia_minima_cancelamento_h'], ['antecedencia_minima_cancelamento_h' => 24]);
+    $antecedencia_h = (int)($cfg['antecedencia_minima_cancelamento_h'] ?? 24);
+    if ($antecedencia_h > 0) {
+        $inicio_dt = new DateTime($sessao['inicio']);
+        $agora     = new DateTime();
+        $diff_h    = ($inicio_dt->getTimestamp() - $agora->getTimestamp()) / 3600;
+        if ($diff_h < $antecedencia_h) {
+            return ['erro' => "Cancelamentos devem ser feitos com pelo menos {$antecedencia_h}h de antecedência. Para cancelar esta sessão, entre em contato diretamente com a clínica."];
+        }
     }
 
     $pdo->prepare(
@@ -1241,7 +1238,7 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
 
 function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): array {
     $stmt = $pdo->prepare(
-        'SELECT historico, contexto, paciente_id FROM whatsapp_conversas
+        'SELECT historico, contexto, paciente_id, atualizado_em FROM whatsapp_conversas
          WHERE telefone = ? AND clinica_id = ?'
     );
     $stmt->execute([$telefone, $clinica_id]);
@@ -1249,10 +1246,28 @@ function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): arr
 
     if (!$row) return ['historico' => [], 'contexto' => [], 'paciente_id' => null];
 
+    $historico   = ($row['historico'] ?? null) ? json_decode($row['historico'], true) : [];
+    $contexto    = ($row['contexto']  ?? null) ? json_decode($row['contexto'],  true) : [];
+    $paciente_id = $row['paciente_id'] ? (int)$row['paciente_id'] : null;
+
+    // Encerra conversa por inatividade (>12h): limpa histórico mas preserva contexto do paciente
+    if (!empty($row['atualizado_em']) && !empty($historico)) {
+        $ultima = strtotime($row['atualizado_em']);
+        if ($ultima && (time() - $ultima) > 12 * 3600) {
+            _wa_log_agent('conversa expirada por inatividade', ['telefone' => $telefone, 'atualizado_em' => $row['atualizado_em']]);
+            $historico = [];
+            // Mantém apenas identificadores do paciente no contexto
+            $contexto_novo = [];
+            if (!empty($contexto['paciente_id']))  $contexto_novo['paciente_id']  = $contexto['paciente_id'];
+            if (!empty($contexto['psicologa_id'])) $contexto_novo['psicologa_id'] = $contexto['psicologa_id'];
+            $contexto = $contexto_novo;
+        }
+    }
+
     return [
-        'historico'   => ($row['historico'] ?? null) ? json_decode($row['historico'], true) : [],
-        'contexto'    => ($row['contexto']  ?? null) ? json_decode($row['contexto'],  true) : [],
-        'paciente_id' => $row['paciente_id'] ? (int)$row['paciente_id'] : null,
+        'historico'   => $historico,
+        'contexto'    => $contexto,
+        'paciente_id' => $paciente_id,
     ];
 }
 

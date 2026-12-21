@@ -34,3 +34,8 @@ jobs:
             **/node_modules/**
             sql/dump_*.sql
             sql/backup_*.sql
+            tests/**
+            sql/*.sql
+            .claude/**
+            api/diag.php
+            *.md

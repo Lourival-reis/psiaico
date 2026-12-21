@@ -16,7 +16,19 @@ $clinica_id = clinica_id($payload);
 if ($method === 'GET') {
     $stmt = $pdo->prepare('SELECT chave, valor, descricao FROM configuracoes WHERE clinica_id = ? ORDER BY chave');
     $stmt->execute([$clinica_id]);
-    json_ok($stmt->fetchAll());
+    $rows = $stmt->fetchAll();
+
+    // Filtra chaves sensíveis para não-admins
+    $is_admin = ($payload['role'] ?? '') === 'admin';
+    if (!$is_admin) {
+        $rows = array_filter($rows, function(array $row) use ($is_admin): bool {
+            $k = strtolower($row['chave'] ?? '');
+            return !preg_match('/_token_?|_key_?|_secret_?/', $k);
+        });
+        $rows = array_values($rows);
+    }
+
+    json_ok($rows);
 }
 
 if ($method === 'POST') {
