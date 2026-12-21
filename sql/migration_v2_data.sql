@@ -198,61 +198,88 @@ SELECT psicologa_id, abordagem_id FROM psiaico_v1_test.psicologa_abordagens;
 
 -- =====================================================================
 -- 6. TIPOS_ATENDIMENTO → servicos + formatos + formato_etapas
---    + migr_tipo preenchido
+--    ESTRATÉGIA: o nome do tipo codifica "Serviço - Formato - Condição".
+--    Extrai 4 serviços canônicos pelo prefixo e cria os formatos por duração.
+--    A condição (sufixo) é extraída na seção 7b, após os convenios existirem.
 -- =====================================================================
--- TODO [T1]: Classificação automática abaixo é uma heurística.
---   Tipos com exige_elegibilidade=1 → também viram condição (valor_acessivel).
---   Ajuste manual NECESSÁRIO antes de produção: revisar migr_tipo e criar
---   as ofertas corretas manualmente se a heurística errar.
 
--- 6a. Criar servicos (todos os tipos viram serviços como ponto de partida)
-INSERT INTO psiaico_v2_test.servicos
-  (id, clinica_id, nome, porta_entrada, ativo)
-SELECT
-  id,
-  clinica_id,
-  nome,
-  0        AS porta_entrada,
-  ativo
-FROM psiaico_v1_test.tipos_atendimento
-ON DUPLICATE KEY UPDATE nome = VALUES(nome);
-
--- 6b. Criar formatos (um por duração distinta por clínica)
-INSERT IGNORE INTO psiaico_v2_test.formatos (clinica_id, nome)
+-- 6a. Serviços canônicos (tabela temporária para evitar duplicatas sem UNIQUE em servicos.nome)
+DROP TABLE IF EXISTS _migr_srv;
+CREATE TEMPORARY TABLE _migr_srv AS
 SELECT DISTINCT
   clinica_id,
-  CONCAT('Sessão ', duracao_min, ' min') AS nome
+  CASE
+    WHEN nome LIKE 'Encontro Inicial%'   THEN 'Encontro Inicial'
+    WHEN nome LIKE 'Acompanhamento%'     THEN 'Acompanhamento Psicoterapêutico'
+    WHEN nome LIKE 'Psicoterapia Focal%' THEN 'Psicoterapia Focal (Terapia Breve)'
+    WHEN nome LIKE 'Atendimento Focal%'  THEN 'Atendimento Focal (TSU)'
+    ELSE TRIM(SUBSTRING_INDEX(nome, ' - ', 1))
+  END AS nome_canonico,
+  CASE WHEN nome LIKE 'Encontro Inicial%' THEN 1 ELSE 0 END AS porta_entrada,
+  CASE
+    WHEN nome LIKE 'Encontro Inicial%'   THEN 1
+    WHEN nome LIKE 'Acompanhamento%'     THEN 2
+    WHEN nome LIKE 'Psicoterapia Focal%' THEN 3
+    WHEN nome LIKE 'Atendimento Focal%'  THEN 4
+    ELSE 5
+  END AS ordem
 FROM psiaico_v1_test.tipos_atendimento;
 
--- 6c. Criar formato_etapas (1 etapa por formato - caso simples)
+INSERT INTO psiaico_v2_test.servicos (clinica_id, nome, porta_entrada, ativo, ordem)
+SELECT clinica_id, nome_canonico, porta_entrada, 1, ordem FROM _migr_srv;
+
+-- 6b. Formatos (um por duração distinta)
+INSERT IGNORE INTO psiaico_v2_test.formatos (clinica_id, nome)
+SELECT DISTINCT clinica_id, CONCAT(duracao_min, ' min') AS nome
+FROM psiaico_v1_test.tipos_atendimento;
+
+-- 6c. Formato_etapas:
+-- Simples (< 90 min): 1 etapa
 INSERT IGNORE INTO psiaico_v2_test.formato_etapas
   (formato_id, ordem, nome, duracao_min, intervalo_apos_min)
-SELECT
-  f.id,
-  1,
-  'Sessão',
-  ta.duracao_min,
-  ta.intervalo_apos_min
+SELECT f.id, 1, 'Sessão', ta.duracao_min, GREATEST(COALESCE(NULLIF(ta.intervalo_apos_min,0), 10), 1)
 FROM psiaico_v1_test.tipos_atendimento ta
 JOIN psiaico_v2_test.formatos f
-  ON f.clinica_id = ta.clinica_id
-  AND f.nome = CONCAT('Sessão ', ta.duracao_min, ' min')
-WHERE NOT EXISTS (
-  SELECT 1 FROM psiaico_v2_test.formato_etapas fe WHERE fe.formato_id = f.id
-);
+  ON f.clinica_id = ta.clinica_id AND f.nome = CONCAT(ta.duracao_min, ' min')
+WHERE ta.duracao_min < 90
+  AND NOT EXISTS (SELECT 1 FROM psiaico_v2_test.formato_etapas fe WHERE fe.formato_id = f.id AND fe.ordem = 1);
 
--- 6d. Preencher migr_tipo
+-- TSU (90 min): 3 etapas pré(20) + sessão(90) + pós(20)
+INSERT IGNORE INTO psiaico_v2_test.formato_etapas
+  (formato_id, ordem, nome, duracao_min, intervalo_apos_min, dias_min_apos_anterior, dias_max_apos_anterior)
+SELECT f.id, 1, 'Pré-sessão', 20, 10, NULL, NULL
+FROM psiaico_v2_test.formatos f WHERE f.nome = '90 min';
+
+INSERT IGNORE INTO psiaico_v2_test.formato_etapas
+  (formato_id, ordem, nome, duracao_min, intervalo_apos_min, dias_min_apos_anterior, dias_max_apos_anterior)
+SELECT f.id, 2, 'Sessão', 90, 10, 1, 14
+FROM psiaico_v2_test.formatos f WHERE f.nome = '90 min';
+
+INSERT IGNORE INTO psiaico_v2_test.formato_etapas
+  (formato_id, ordem, nome, duracao_min, intervalo_apos_min, dias_min_apos_anterior, dias_max_apos_anterior)
+SELECT f.id, 3, 'Pós-sessão', 20, 10, 7, 30
+FROM psiaico_v2_test.formatos f WHERE f.nome = '90 min';
+
+-- 6d. Preencher migr_tipo com servico + formato (condicao_id preenchida na seção 7b)
 INSERT INTO migr_tipo (v1_tipo_id, v2_servico_id, v2_condicao_id, v2_formato_id)
 SELECT
   ta.id,
-  ta.id,
-  NULL,
-  f.id
+  s.id   AS v2_servico_id,
+  NULL   AS v2_condicao_id,
+  f.id   AS v2_formato_id
 FROM psiaico_v1_test.tipos_atendimento ta
+JOIN psiaico_v2_test.servicos s
+  ON s.clinica_id = ta.clinica_id
+  AND s.nome = CASE
+    WHEN ta.nome LIKE 'Encontro Inicial%'   THEN 'Encontro Inicial'
+    WHEN ta.nome LIKE 'Acompanhamento%'     THEN 'Acompanhamento Psicoterapêutico'
+    WHEN ta.nome LIKE 'Psicoterapia Focal%' THEN 'Psicoterapia Focal (Terapia Breve)'
+    WHEN ta.nome LIKE 'Atendimento Focal%'  THEN 'Atendimento Focal (TSU)'
+    ELSE TRIM(SUBSTRING_INDEX(ta.nome, ' - ', 1))
+  END
 JOIN psiaico_v2_test.formatos f
-  ON f.clinica_id = ta.clinica_id
-  AND f.nome = CONCAT('Sessão ', ta.duracao_min, ' min')
-ON DUPLICATE KEY UPDATE v2_formato_id = VALUES(v2_formato_id);
+  ON f.clinica_id = ta.clinica_id AND f.nome = CONCAT(ta.duracao_min, ' min')
+ON DUPLICATE KEY UPDATE v2_servico_id = VALUES(v2_servico_id), v2_formato_id = VALUES(v2_formato_id);
 
 -- =====================================================================
 -- 7. CONVENIOS → condicoes_acesso  +  migr_convenio
@@ -318,49 +345,100 @@ FROM psiaico_v1_test.psicologa_convenios pc
 JOIN migr_convenio mc ON mc.v1_convenio_id = pc.convenio_id;
 
 -- =====================================================================
--- 8. CONVENIO_VALORES → ofertas
+-- 7b. CONDICOES extras (sufixo do nome do tipo) + preenche migr_tipo.v2_condicao_id
+--     O nome do tipo codifica "Serviço - [Modalidade -] Condição".
+--     O último segmento após ' - ' é a condição de acesso.
+-- =====================================================================
+
+-- Extrai nomes únicos de condição que ainda não existem como condicoes_acesso
+DROP TABLE IF EXISTS _migr_cond;
+CREATE TEMPORARY TABLE _migr_cond AS
+SELECT DISTINCT
+  ta.clinica_id,
+  TRIM(SUBSTRING_INDEX(ta.nome, ' - ', -1)) AS condicao_nome
+FROM psiaico_v1_test.tipos_atendimento ta
+WHERE ta.nome LIKE '% - %';
+
+INSERT IGNORE INTO psiaico_v2_test.condicoes_acesso
+  (clinica_id, tipo, nome, forma_cobranca, ativo)
+SELECT
+  mc.clinica_id,
+  CASE mc.condicao_nome
+    WHEN 'Particular'            THEN 'particular'
+    WHEN 'Atendimento Acessível' THEN 'especial'
+    ELSE 'convenio'
+  END  AS tipo,
+  mc.condicao_nome,
+  CASE mc.condicao_nome
+    WHEN 'Particular'            THEN 'paciente_paga_clinica'
+    WHEN 'Atendimento Acessível' THEN 'paciente_paga_clinica'
+    ELSE 'terceiro_paga_clinica'
+  END  AS forma_cobranca,
+  1    AS ativo
+FROM _migr_cond mc
+WHERE NOT EXISTS (
+  SELECT 1 FROM psiaico_v2_test.condicoes_acesso ca
+  WHERE ca.clinica_id = mc.clinica_id AND ca.nome = mc.condicao_nome
+);
+
+-- Preenche migr_tipo.v2_condicao_id para tipos com sufixo de condição
+UPDATE migr_tipo mt
+  JOIN psiaico_v1_test.tipos_atendimento ta ON ta.id = mt.v1_tipo_id
+  JOIN psiaico_v2_test.condicoes_acesso ca
+    ON ca.clinica_id = ta.clinica_id
+   AND ca.nome = TRIM(SUBSTRING_INDEX(ta.nome, ' - ', -1))
+SET mt.v2_condicao_id = ca.id
+WHERE ta.nome LIKE '% - %';
+
+-- Fallback: tipos sem ' - ' no nome → condição 'Particular'
+UPDATE migr_tipo mt
+  JOIN psiaico_v1_test.tipos_atendimento ta ON ta.id = mt.v1_tipo_id
+  JOIN psiaico_v2_test.condicoes_acesso ca
+    ON ca.clinica_id = ta.clinica_id AND ca.tipo = 'particular'
+SET mt.v2_condicao_id = ca.id
+WHERE mt.v2_condicao_id IS NULL;
+
+-- Adiciona psicologa_condicoes para condições extras (além dos convenios já inseridos)
+INSERT IGNORE INTO psiaico_v2_test.psicologa_condicoes (psicologa_id, condicao_id)
+SELECT DISTINCT ps.id, mt.v2_condicao_id
+FROM psiaico_v2_test.psicologas ps
+JOIN psiaico_v1_test.psicologa_tipos pt ON pt.psicologa_id = ps.id
+JOIN migr_tipo mt ON mt.v1_tipo_id = pt.tipo_id
+WHERE mt.v2_condicao_id IS NOT NULL;
+
+-- =====================================================================
+-- 8. TIPOS_ATENDIMENTO → ofertas  (uma oferta por tipo)
 --    Oferta = serviço × condição × formato
+--    valor_padrao → valor_paciente para particular/especial,
+--                 → valor_terceiro para convenio
 -- =====================================================================
 
 INSERT IGNORE INTO psiaico_v2_test.ofertas
   (clinica_id, servico_id, condicao_id, formato_id, modalidade,
-   valor_paciente, valor_terceiro, percentual_repasse,
+   valor_paciente, valor_terceiro,
    unidade_cobranca, ativo)
 SELECT
   ta.clinica_id,
   mt.v2_servico_id,
-  mc.v2_condicao_id,
+  mt.v2_condicao_id,
   mt.v2_formato_id,
   'ambas'            AS modalidade,
-  cv.valor_paciente,
-  cv.valor_convenio  AS valor_terceiro,
-  cv.percentual_repasse_psicologa AS percentual_repasse,
+  CASE ca.tipo
+    WHEN 'particular' THEN ta.valor_padrao
+    WHEN 'especial'   THEN ta.valor_padrao
+    ELSE 0.00
+  END                AS valor_paciente,
+  CASE ca.tipo
+    WHEN 'convenio'  THEN ta.valor_padrao
+    ELSE NULL
+  END                AS valor_terceiro,
   'sessao'           AS unidade_cobranca,
-  1                  AS ativo
-FROM psiaico_v1_test.convenio_valores cv
-JOIN psiaico_v1_test.tipos_atendimento ta ON ta.id = cv.tipo_id
-JOIN migr_tipo mt ON mt.v1_tipo_id = cv.tipo_id
-JOIN migr_convenio mc ON mc.v1_convenio_id = cv.convenio_id
-WHERE mt.v2_servico_id IS NOT NULL;
-
--- Oferta "Particular" usando valor_padrao do tipo
-INSERT IGNORE INTO psiaico_v2_test.ofertas
-  (clinica_id, servico_id, condicao_id, formato_id, modalidade,
-   valor_paciente, unidade_cobranca, ativo)
-SELECT
-  ta.clinica_id,
-  mt.v2_servico_id,
-  ca.id              AS condicao_id,
-  mt.v2_formato_id,
-  'ambas',
-  ta.valor_padrao,
-  'sessao',
   ta.ativo
 FROM psiaico_v1_test.tipos_atendimento ta
 JOIN migr_tipo mt ON mt.v1_tipo_id = ta.id
-JOIN psiaico_v2_test.condicoes_acesso ca
-  ON ca.clinica_id = ta.clinica_id AND ca.tipo = 'particular'
-WHERE mt.v2_servico_id IS NOT NULL;
+JOIN psiaico_v2_test.condicoes_acesso ca ON ca.id = mt.v2_condicao_id
+WHERE mt.v2_servico_id IS NOT NULL
+  AND mt.v2_condicao_id IS NOT NULL;
 
 -- psicologa_tipos → psicologa_servicos
 INSERT IGNORE INTO psiaico_v2_test.psicologa_servicos (psicologa_id, servico_id)
@@ -409,6 +487,45 @@ SELECT clinica_id, 'clinica', 0,
   'comunicacao.horario_humano',
   JSON_QUOTE(valor)
 FROM psiaico_v1_test.configuracoes WHERE chave = 'horario_atendimento_humano';
+
+-- Chaves REVISAR: cobrar_cancelamento_tardio / cobrar_falta
+INSERT IGNORE INTO psiaico_v2_test.politicas (clinica_id, escopo, escopo_id, chave, valor)
+SELECT clinica_id, 'clinica', 0,
+  'cancelamento.tardio_conta_como_realizada',
+  CAST(IF(valor = '1', 'true', 'false') AS JSON)
+FROM psiaico_v1_test.configuracoes WHERE chave = 'cobrar_cancelamento_tardio';
+
+INSERT IGNORE INTO psiaico_v2_test.politicas (clinica_id, escopo, escopo_id, chave, valor)
+SELECT clinica_id, 'clinica', 0,
+  'cancelamento.falta_conta_como_realizada',
+  CAST(IF(valor = '1', 'true', 'false') AS JSON)
+FROM psiaico_v1_test.configuracoes WHERE chave = 'cobrar_falta';
+
+-- horizonte_materializacao_semanas → agenda.horizonte_busca_dias (× 7)
+INSERT IGNORE INTO psiaico_v2_test.politicas (clinica_id, escopo, escopo_id, chave, valor)
+SELECT clinica_id, 'clinica', 0,
+  'agenda.horizonte_busca_dias',
+  CAST(CAST(valor AS UNSIGNED) * 7 AS JSON)
+FROM psiaico_v1_test.configuracoes WHERE chave = 'horizonte_materializacao_semanas';
+
+-- google_meet_enabled → politica
+INSERT IGNORE INTO psiaico_v2_test.politicas (clinica_id, escopo, escopo_id, chave, valor)
+SELECT clinica_id, 'clinica', 0,
+  'agenda.google_meet_enabled',
+  CAST(IF(valor = '1', 'true', 'false') AS JSON)
+FROM psiaico_v1_test.configuracoes WHERE chave = 'google_meet_enabled';
+
+-- google_calendar_id → integracoes_google.calendar_id (fallback: seção 4c já preenche pelo campo da psicóloga)
+UPDATE psiaico_v2_test.integracoes_google ig
+  JOIN psiaico_v2_test.psicologas ps ON ps.id = ig.psicologa_id
+  JOIN psiaico_v1_test.configuracoes cfg
+    ON cfg.clinica_id = ps.clinica_id AND cfg.chave = 'google_calendar_id'
+SET ig.calendar_id = cfg.valor
+WHERE ig.calendar_id IS NULL OR ig.calendar_id = '';
+
+-- Chaves descartadas (não migradas para v2):
+--   fone_cod_pais_padrao, fone_ddd_padrao  → E.164 é padrão; DDD/país fixo em código
+--   google_client_id, google_client_secret → ficam em variáveis de ambiente / config.php
 
 -- 9c. Agentes (a partir de wa_nome_agente, wa_ativo, wa_prompt_clinica)
 -- Nota: agentes requer papel_descricao NOT NULL — usar valor padrão
@@ -841,6 +958,24 @@ ON DUPLICATE KEY UPDATE conteudo_crypt = VALUES(conteudo_crypt);
 -- TODO [T3]: texto está em texto ABERTO no v1. O v2 exige texto_crypt (GCM).
 -- Nota: evolucoes v2 não tem clinica_id nem paciente_id — apenas prontuario_id
 -- prontuario_id: busca prontuário ativo do par paciente × psicóloga.
+
+-- 19a. Criar prontuários órfãos: evoluções cujo par paciente×psicóloga não
+--      tem prontuário em psiaico_v1_test.prontuarios_clinicos (1 caso real)
+INSERT IGNORE INTO psiaico_v2_test.prontuarios
+  (clinica_id, paciente_id, psicologa_id, status, criado_em)
+SELECT
+  psi.clinica_id,
+  e.paciente_id,
+  e.psicologa_id,
+  'ativo',
+  DATE_ADD(MIN(e.criado_em), INTERVAL 3 HOUR)
+FROM psiaico_v1_test.prontuarios e
+JOIN psiaico_v1_test.psicologas psi ON psi.id = e.psicologa_id
+WHERE NOT EXISTS (
+  SELECT 1 FROM psiaico_v2_test.prontuarios pr
+  WHERE pr.paciente_id = e.paciente_id AND pr.psicologa_id = e.psicologa_id
+)
+GROUP BY psi.clinica_id, e.paciente_id, e.psicologa_id;
 
 INSERT INTO psiaico_v2_test.evolucoes
   (id, prontuario_id, psicologa_id, sessao_id, texto_crypt, criado_em, atualizado_em)
