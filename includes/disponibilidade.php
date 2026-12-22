@@ -18,6 +18,22 @@ require_once __DIR__ . '/db.php';
  * @param int         $max_opcoes     Número máximo de slots retornados
  * @return array      Lista de ['inicio'=>DateTime, 'fim'=>DateTime, 'sala_id'=>int|null]
  */
+/**
+ * Verifica se uma data é feriado/recesso/férias ativo para a clínica.
+ * Retorna o nome do feriado ou null se a data for livre.
+ */
+function verificar_feriado(DateTime $dt, int $clinica_id, PDO $pdo): ?string {
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT nome FROM feriados WHERE clinica_id = ? AND data = ? AND ativo = 1 LIMIT 1"
+        );
+        $stmt->execute([$clinica_id, $dt->format('Y-m-d')]);
+        return $stmt->fetchColumn() ?: null;
+    } catch (Throwable $e) {
+        return null; // Tabela ainda não existe
+    }
+}
+
 function buscar_horarios(
     int     $psicologa_id,
     int     $tipo_id,
@@ -27,7 +43,8 @@ function buscar_horarios(
     ?int    $convenio_id  = null,
     ?int    $abordagem_id = null,
     array   $preferencias = [],
-    int     $max_opcoes   = 10
+    int     $max_opcoes   = 10,
+    ?int    $clinica_id   = null
 ): array {
     $pdo = db();
 
@@ -105,6 +122,12 @@ function buscar_horarios(
 
     while ($current <= $fim_dt && count($slots) < $max_opcoes) {
         $dia_semana = (int)$current->format('w'); // 0=Dom
+
+        // Pular dia inteiro se for feriado/recesso/férias
+        if ($clinica_id && verificar_feriado($current, $clinica_id, $pdo)) {
+            $current->modify('+1 day');
+            continue;
+        }
 
         foreach ($disponibilidades as $disp) {
             if ((int)$disp['dia_semana'] !== $dia_semana) continue;

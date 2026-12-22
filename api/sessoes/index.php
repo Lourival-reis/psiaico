@@ -168,6 +168,12 @@ if ($method === 'POST') {
     $ocupado_ate = clone $fim_dt;
     $ocupado_ate->modify("+{$intervalo_min} minutes");
 
+    // 3b. Feriado check
+    $feriado_nome = verificar_feriado($inicio_dt, $clinica_id, $pdo);
+    if ($feriado_nome) {
+        json_error("Agendamento bloqueado: {$feriado_nome}.", 409);
+    }
+
     // 4. Check conflicts
     if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, $intervalo_min)) {
         $perfis_humanos = ['admin', 'recepcao'];
@@ -323,8 +329,13 @@ if ($method === 'POST') {
 
         $rec_criadas   = 0;
         $rec_conflitos = 0;
+        $rec_feriados  = 0;
 
         foreach ($todas_datas as $dt) {
+            if (verificar_feriado($dt, $clinica_id, $pdo)) {
+                $rec_feriados++;
+                continue;
+            }
             $dt_fim  = clone $dt;
             $dt_fim->modify("+{$duracao_min} minutes");
             if (verificar_conflito_sessao($psicologa_id, $dt, $dt_fim, $intervalo_min)) {
@@ -345,6 +356,7 @@ if ($method === 'POST') {
         $nova['_recorrencia'] = [
             'total'     => 1 + $rec_criadas,
             'conflitos' => $rec_conflitos,
+            'feriados'  => $rec_feriados,
         ];
     }
 

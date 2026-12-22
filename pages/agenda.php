@@ -822,7 +822,7 @@ async function enviarAgendamento(forcar = false) {
   if (r?.ok) {
     const rec = r.data?._recorrencia;
     const msg = rec
-      ? `${rec.total} sessão(ões) agendada(s)${rec.conflitos ? ` · ${rec.conflitos} conflito(s) ignorado(s)` : ''}.`
+      ? `${rec.total} sessão(ões) agendada(s)${rec.conflitos ? ` · ${rec.conflitos} conflito(s) ignorado(s)` : ''}${rec.feriados ? ` · ${rec.feriados} feriado(s) pulado(s)` : ''}.`
       : 'Sessão agendada com sucesso!';
     toast(msg, 'success');
     closeModal('modal-agendar');

@@ -7,7 +7,10 @@ require_once __DIR__ . '/../../includes/auth.php';
 require_once __DIR__ . '/../../includes/response.php';
 require_once __DIR__ . '/../../includes/disponibilidade.php';
 
-auth_required();
+$payload    = auth_required();
+$clinica_id = clinica_id($payload);
+
+require_once __DIR__ . '/../../includes/db.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     json_error('Método não permitido.', 405);
@@ -50,7 +53,8 @@ $slots = buscar_horarios(
     $convenio_id,
     $abordagem_id,
     $preferencias,
-    $max
+    $max,
+    $clinica_id
 );
 
 json_ok($slots);

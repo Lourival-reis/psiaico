@@ -553,7 +553,8 @@ function _wa_executar_ferramenta(
                 (int)($input['tipo_id']      ?? 0),
                 $input['modalidade']           ?? 'presencial',
                 $input['data_inicio']          ?? null,
-                $input['data_fim']             ?? null
+                $input['data_fim']             ?? null,
+                $clinica_id
             );
 
         case 'buscar_paciente_por_telefone':
@@ -760,7 +761,7 @@ function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
     return ['tipos' => $lista];
 }
 
-function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null): array {
+function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null, ?int $clinica_id = null): array {
     if (!$psicologa_id || !$tipo_id) {
         _wa_log_agent('buscar_horarios ERRO', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id]);
         return ['erro' => 'psicologa_id e tipo_id são obrigatórios'];
@@ -772,14 +773,14 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 
     _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim]);
 
-    $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max);
+    $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max, $clinica_id);
 
     _wa_log_agent('buscar_horarios resultado', ['slots' => count($slots)]);
 
     if (empty($slots) && !$data_inicio && !$data_fim) {
         // Sem slots nos próximos 14 dias — tenta ampliar para 60 dias antes de desistir
         $fim_ampliado = date('Y-m-d', strtotime('+60 days'));
-        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], 3);
+        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], 3, $clinica_id);
         _wa_log_agent('buscar_horarios ampliado 60d', ['slots' => count($slots)]);
     }
 

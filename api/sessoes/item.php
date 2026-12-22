@@ -125,6 +125,12 @@ if ($method === 'PUT') {
             $novo_ocup = clone $novo_fim;
             $novo_ocup->modify("+{$intervalo_min} minutes");
 
+            // Feriado check — conta como conflito
+            if (verificar_feriado($novo_ini, $clinica_id, $pdo)) {
+                $conflitos++;
+                continue;
+            }
+
             // Conflict check (exclude this session)
             if (verificar_conflito_sessao(
                 (int)$sr['psicologa_id'], $novo_ini, $novo_fim, $intervalo_min, (int)$sr['id']
@@ -203,6 +209,12 @@ if ($method === 'PUT') {
         // fim override
         if (!empty($b['fim'])) {
             $novo_fim = new DateTime($b['fim']);
+        }
+
+        // Feriado check
+        $feriado_nome = verificar_feriado($novo_inicio, $clinica_id, $pdo);
+        if ($feriado_nome) {
+            json_error("Agendamento bloqueado: {$feriado_nome}.", 409);
         }
 
         // Conflict check (exclude current session)
