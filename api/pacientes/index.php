@@ -59,7 +59,7 @@ if ($method === 'POST') {
     $fone_raw   = $b['telefone_e164'] ?? ($b['telefone_whatsapp'] ?? '');
     $cod_pais   = preg_replace('/\D/', '', $b['cod_pais'] ?? '55') ?: '55';
     $fone_digit = preg_replace('/\D/', '', $fone_raw);
-    if (!str_starts_with($fone_digit, $cod_pais)) {
+    if (strpos($fone_digit, $cod_pais) !== 0) {
         $fone_digit = $cod_pais . $fone_digit;
     }
     $telefone_e164 = $fone_digit;

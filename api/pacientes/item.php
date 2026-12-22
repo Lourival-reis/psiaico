@@ -81,8 +81,11 @@ if ($method === 'PUT') {
         if (array_key_exists($c, $b)) {
             // Mapeia campo frontend para coluna v2
             if ($c === 'telefone_whatsapp') {
+                $digits = preg_replace('/\D/', '', $b[$c] ?? '');
+                if ($digits === '') continue; // NOT NULL — não atualiza se vazio
+                if (strpos($digits, '55') !== 0) $digits = '55' . $digits;
                 $campos[] = 'telefone_e164 = ?';
-                $params[] = $b[$c] === '' ? null : preg_replace('/\D/', '', $b[$c]);
+                $params[] = $digits;
             } elseif ($c === 'psicologa_id') {
                 $campos[] = 'psicologa_referencia_id = ?';
                 $params[] = !empty($b[$c]) ? (int)$b[$c] : null;
@@ -113,13 +116,25 @@ if ($method === 'PUT') {
     $params[] = $id;
     $params[] = $clinica_id;
 
-    $pdo->prepare('UPDATE pacientes SET ' . implode(', ', $campos) . ' WHERE id = ? AND clinica_id = ?')
-        ->execute($params);
+    try {
+        $pdo->prepare('UPDATE pacientes SET ' . implode(', ', $campos) . ' WHERE id = ? AND clinica_id = ?')
+            ->execute($params);
+    } catch (PDOException $e) {
+        json_error('Erro ao atualizar paciente: ' . $e->getMessage(), 500);
+    }
 
-    $depois_raw = $pdo->query("SELECT * FROM pacientes WHERE id = $id")->fetch();
-    $depois     = paciente_para_painel($depois_raw, 'admin');
+    $depois_raw = $pdo->prepare(
+        'SELECT p.*, pc.condicao_id AS convenio_id, ca.nome AS convenio_nome
+         FROM pacientes p
+         LEFT JOIN paciente_condicoes pc ON pc.paciente_id = p.id AND pc.principal = 1 AND pc.ativo = 1
+         LEFT JOIN condicoes_acesso ca ON ca.id = pc.condicao_id
+         WHERE p.id = ? AND p.clinica_id = ?'
+    );
+    $depois_raw->execute([$id, $clinica_id]);
+    $depois_row = $depois_raw->fetch();
+    $depois     = paciente_para_painel($depois_row, 'admin');
     auditar((string)$payload['sub'], 'atualizar', 'pacientes', $id, $antes, $depois, $clinica_id);
-    json_ok(paciente_para_painel($depois_raw, $perfil));
+    json_ok(paciente_para_painel($depois_row, $perfil));
 }
 
 if ($method === 'DELETE') {
