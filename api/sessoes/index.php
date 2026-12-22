@@ -272,7 +272,83 @@ if ($method === 'POST') {
         error_log('[Google Calendar] ' . $e->getMessage());
     }
 
-    // 11. Return
+    // 11. Recorrência — gera sessões subsequentes
+    if (!empty($b['recorrencia']) && is_array($b['recorrencia'])) {
+        $rec      = $b['recorrencia'];
+        $rec_tipo = $rec['tipo'] ?? 'semanal';
+
+        $data_fim_rec = !empty($rec['data_fim'])
+            ? new DateTime($rec['data_fim'] . ' 23:59:59')
+            : null;
+        $data_max = clone $inicio_dt;
+        $data_max->modify('+1 year');
+        if (!$data_fim_rec || $data_fim_rec > $data_max) $data_fim_rec = $data_max;
+
+        $todas_datas = [];
+
+        if ($rec_tipo === '2x_semana') {
+            $dia_a    = (int)$inicio_dt->format('w'); // 0=Dom … 6=Sáb
+            $dia_b    = isset($rec['segundo_dia']) ? ((int)$rec['segundo_dia'] % 7) : ($dia_a + 3) % 7;
+            $offset_b = $dia_b - $dia_a;
+            if ($offset_b <= 0) $offset_b += 7;
+
+            // Stream A: inicio +7, +14 …
+            $cur = clone $inicio_dt;
+            $cur->modify('+7 days');
+            while ($cur <= $data_fim_rec && count($todas_datas) < 208) {
+                $todas_datas[] = clone $cur;
+                $cur->modify('+7 days');
+            }
+            // Stream B: inicio + offset_b, +7 …
+            $cur = clone $inicio_dt;
+            $cur->modify("+{$offset_b} days");
+            while ($cur <= $data_fim_rec && count($todas_datas) < 208) {
+                $todas_datas[] = clone $cur;
+                $cur->modify('+7 days');
+            }
+            usort($todas_datas, fn($a, $b) => $a <=> $b);
+
+        } else {
+            $cur = clone $inicio_dt;
+            while (count($todas_datas) < 104) {
+                switch ($rec_tipo) {
+                    case 'quinzenal': $cur->modify('+14 days'); break;
+                    case 'mensal':    $cur->modify('+1 month'); break;
+                    default:          $cur->modify('+7 days');  break;
+                }
+                if ($cur > $data_fim_rec) break;
+                $todas_datas[] = clone $cur;
+            }
+        }
+
+        $rec_criadas   = 0;
+        $rec_conflitos = 0;
+
+        foreach ($todas_datas as $dt) {
+            $dt_fim  = clone $dt;
+            $dt_fim->modify("+{$duracao_min} minutes");
+            if (verificar_conflito_sessao($psicologa_id, $dt, $dt_fim, $intervalo_min)) {
+                $rec_conflitos++;
+                continue;
+            }
+            $dt_ocup = clone $dt_fim;
+            $dt_ocup->modify("+{$intervalo_min} minutes");
+            $stmtI->execute([
+                $clinica_id, $contrato_id, $paciente_id, $psicologa_id, $sala_id, $modalidade,
+                $dt->format('Y-m-d H:i:s'), $dt_fim->format('Y-m-d H:i:s'),
+                $dt_ocup->format('Y-m-d H:i:s'),
+                $status, $valor_paciente, $valor_terceiro, $origem, (int)$payload['sub'],
+            ]);
+            $rec_criadas++;
+        }
+
+        $nova['_recorrencia'] = [
+            'total'     => 1 + $rec_criadas,
+            'conflitos' => $rec_conflitos,
+        ];
+    }
+
+    // 12. Return
     json_ok($nova, 201);
 }
 

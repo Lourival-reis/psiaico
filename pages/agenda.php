@@ -156,6 +156,42 @@ include __DIR__ . '/../components/layout.php';
           <input type="hidden" id="ag-inicio">
         </div>
         <button type="button" class="btn btn-outline btn-sm" onclick="buscarSlots()">Buscar horários disponíveis</button>
+
+        <div style="margin-top:.85rem;">
+          <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
+            <input type="checkbox" id="ag-recorrente" onchange="toggleRecorrencia()">
+            <span style="font-weight:500;">Agendar como série recorrente</span>
+          </label>
+        </div>
+        <div id="ag-recorrencia-box" style="display:none;border:1px solid var(--border);border-radius:var(--radius);padding:.75rem;margin-top:.5rem;background:var(--bg-muted,#f8f9fa);">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Frequência</label>
+              <select class="form-control" id="ag-freq" onchange="toggleSegundoDia()">
+                <option value="semanal">Semanal (1× por semana)</option>
+                <option value="quinzenal">Quinzenal (a cada 2 semanas)</option>
+                <option value="2x_semana">2× por semana</option>
+                <option value="mensal">Mensal</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+              <label class="form-label">Encerrar em <span style="color:var(--danger)">*</span></label>
+              <input type="date" class="form-control" id="ag-data-fim-recorr">
+            </div>
+          </div>
+          <div class="form-group" id="ag-segundo-dia-box" style="display:none;margin:.5rem 0 0;">
+            <label class="form-label">Segundo dia da semana</label>
+            <select class="form-control" id="ag-segundo-dia">
+              <option value="0">Domingo</option>
+              <option value="1">Segunda-feira</option>
+              <option value="2">Terça-feira</option>
+              <option value="3">Quarta-feira</option>
+              <option value="4">Quinta-feira</option>
+              <option value="5">Sexta-feira</option>
+              <option value="6">Sábado</option>
+            </select>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeModal('modal-agendar')">Cancelar</button>
@@ -560,6 +596,23 @@ async function carregarTipos() {
   });
 }
 
+// ---- Recorrência ----
+function toggleRecorrencia() {
+  const box = document.getElementById('ag-recorrencia-box');
+  const on  = document.getElementById('ag-recorrente').checked;
+  box.style.display = on ? '' : 'none';
+  if (on && !document.getElementById('ag-data-fim-recorr').value) {
+    const d = new Date();
+    d.setMonth(d.getMonth() + 3);
+    document.getElementById('ag-data-fim-recorr').value = d.toISOString().slice(0, 10);
+  }
+}
+function toggleSegundoDia() {
+  const freq = document.getElementById('ag-freq').value;
+  document.getElementById('ag-segundo-dia-box').style.display =
+    freq === '2x_semana' ? '' : 'none';
+}
+
 // ---- Patient search ----
 let pacTimer   = null;
 let pacResults = []; // guarda lista para pre-fill de convenio
@@ -655,10 +708,26 @@ async function enviarAgendamento(forcar = false) {
   if (convId) body.convenio_id = parseInt(convId);
   if (forcar) body.forcar = true;
 
+  // Recorrência
+  const recorrente = document.getElementById('ag-recorrente').checked;
+  if (recorrente) {
+    const dataFim = document.getElementById('ag-data-fim-recorr').value;
+    if (!dataFim) { toast('Informe a data de encerramento da série.', 'error'); return; }
+    const freq = document.getElementById('ag-freq').value;
+    body.recorrencia = { tipo: freq, data_fim: dataFim };
+    if (freq === '2x_semana') {
+      body.recorrencia.segundo_dia = parseInt(document.getElementById('ag-segundo-dia').value);
+    }
+  }
+
   const r = await post('/sessoes/index.php', body);
 
   if (r?.ok) {
-    toast('Sessão agendada com sucesso!', 'success');
+    const rec = r.data?._recorrencia;
+    const msg = rec
+      ? `${rec.total} sessão(ões) agendada(s)${rec.conflitos ? ` · ${rec.conflitos} conflito(s) ignorado(s)` : ''}.`
+      : 'Sessão agendada com sucesso!';
+    toast(msg, 'success');
     closeModal('modal-agendar');
     document.getElementById('form-agendar').reset();
     document.getElementById('ag-pac-selected').textContent = '';
@@ -709,6 +778,12 @@ function abrirModalAgendar() {
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
   // Default date to today
   document.getElementById('ag-data').value = new Date().toISOString().slice(0,10);
+  // Reset recorrência
+  document.getElementById('ag-recorrente').checked = false;
+  document.getElementById('ag-recorrencia-box').style.display = 'none';
+  document.getElementById('ag-data-fim-recorr').value = '';
+  document.getElementById('ag-freq').value = 'semanal';
+  document.getElementById('ag-segundo-dia-box').style.display = 'none';
   openModal('modal-agendar');
 }
 
