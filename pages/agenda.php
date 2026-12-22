@@ -289,7 +289,8 @@ include __DIR__ . '/../components/layout.php';
 <?php
 $inline_js = <<<'JS'
 // ---- State ----
-let semanaOffset = 0;
+// A partir de quinta-feira já abre na próxima semana (dia >= 4: Qui=4, Sex=5, Sáb=6)
+let semanaOffset = new Date().getDay() >= 4 ? 1 : 0;
 let psiId        = '';
 let sessoes      = [];
 let bloqueios    = [];
@@ -302,12 +303,25 @@ function getSegunda(offset = 0) {
   const dia = d.getDay();
   const diff = dia === 0 ? -6 : 1 - dia;
   d.setDate(d.getDate() + diff + offset * 7);
-  d.setHours(0,0,0,0);
+  d.setHours(0, 0, 0, 0);
   return d;
 }
 
+// Usa data LOCAL (não UTC) — evita troca de dia em fusos negativos
 function fmtISO(d) {
-  return d.toISOString().slice(0,10);
+  const y  = d.getFullYear();
+  const m  = String(d.getMonth() + 1).padStart(2, '0');
+  const dy = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dy}`;
+}
+
+// Parseia "YYYY-MM-DD HH:MM:SS" como hora LOCAL (cross-browser seguro)
+function parseDT(str) {
+  if (!str) return new Date(NaN);
+  const [date, time = '00:00:00'] = String(str).split(' ');
+  const [y, mo, d] = date.split('-').map(Number);
+  const [h, mi, s] = time.split(':').map(Number);
+  return new Date(y, mo - 1, d, h, mi, s);
 }
 
 function fmtDia(d) {
@@ -328,17 +342,37 @@ async function carregarAgenda() {
     document.getElementById('agenda-body').innerHTML = '<tr><td style="padding:2rem;text-align:center;color:var(--text-muted);">Selecione um profissional para ver a agenda.</td></tr>';
     return;
   }
+
+  document.getElementById('agenda-body').innerHTML =
+    '<tr><td colspan="7" style="padding:2rem;text-align:center;color:var(--text-muted);">Carregando…</td></tr>';
+
   const seg = getSegunda(semanaOffset);
   const sex = new Date(seg); sex.setDate(sex.getDate() + 5);
-  const ano = seg.getFullYear();
-  const [rSes, rBloq, rFer] = await Promise.all([
-    get(`/sessoes/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
-    get(`/bloqueios/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
-    get(`/feriados/index.php?ano=${ano}`),
-  ]);
-  sessoes   = rSes?.ok  ? rSes.data  : [];
-  bloqueios = rBloq?.ok ? rBloq.data : [];
-  feriados  = rFer?.ok  ? rFer.data  : [];
+
+  // Feriados: busca ambos os anos se a semana cruzar virada de ano (ex: Dez→Jan)
+  const anoSeg = seg.getFullYear();
+  const anoSex = sex.getFullYear();
+  const ferPromises = anoSeg === anoSex
+    ? [get(`/feriados/index.php?ano=${anoSeg}`)]
+    : [get(`/feriados/index.php?ano=${anoSeg}`), get(`/feriados/index.php?ano=${anoSex}`)];
+
+  try {
+    const [rSes, rBloq, ...rFers] = await Promise.all([
+      get(`/sessoes/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+      get(`/bloqueios/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+      ...ferPromises,
+    ]);
+    sessoes   = rSes?.ok  ? rSes.data  : [];
+    bloqueios = rBloq?.ok ? rBloq.data : [];
+    feriados  = rFers.flatMap(r => r?.ok ? r.data : []);
+  } catch (e) {
+    console.error('[carregarAgenda]', e);
+    // Garante que a grade sempre renderiza, mesmo com falha parcial
+    sessoes   = sessoes   || [];
+    bloqueios = bloqueios || [];
+    feriados  = feriados  || [];
+  }
+
   renderAgenda(seg);
 }
 
@@ -372,23 +406,22 @@ function renderAgenda(seg) {
     return statusAtivos.has(st);
   });
 
-  // Build session map keyed by YYYY-MM-DD + hour
+  // Build session map keyed by YYYY-MM-DD_HH (hora local)
   const sesMap = {};
   sesoesFiltradas.forEach(s => {
-    const dt   = new Date(s.inicio);
-    const key  = `${fmtISO(dt)}_${dt.getHours()}`;
+    const dt  = parseDT(s.inicio);
+    const key = `${fmtISO(dt)}_${dt.getHours()}`;
     if (!sesMap[key]) sesMap[key] = [];
     sesMap[key].push({ tipo: 'sessao', data: s });
   });
 
   // Map bloqueios into the same grid (cover every hour they span)
   bloqueios.forEach(b => {
-    const dtI = new Date(b.inicio);
-    const dtF = new Date(b.fim);
+    const dtI = parseDT(b.inicio);
+    const dtF = parseDT(b.fim);
     for (let h = dtI.getHours(); h <= Math.min(dtF.getHours(), 21); h++) {
       const key = `${fmtISO(dtI)}_${h}`;
       if (!sesMap[key]) sesMap[key] = [];
-      // Only add once per hour slot
       if (!sesMap[key].some(e => e.tipo === 'bloqueio' && e.data.id === b.id)) {
         sesMap[key].push({ tipo: 'bloqueio', data: b });
       }
@@ -900,8 +933,8 @@ function abrirModalAgendar() {
   document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
   document.getElementById('btn-confirmar-ag').disabled = true;
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
-  // Default date to today
-  document.getElementById('ag-data').value = new Date().toISOString().slice(0,10);
+  // Default date to today (local date, não UTC)
+  document.getElementById('ag-data').value = fmtISO(new Date());
   // Reset recorrência
   document.getElementById('ag-recorrente').checked = false;
   document.getElementById('ag-recorrencia-box').style.display = 'none';
