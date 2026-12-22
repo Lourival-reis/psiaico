@@ -168,12 +168,6 @@ if ($method === 'POST') {
     $ocupado_ate = clone $fim_dt;
     $ocupado_ate->modify("+{$intervalo_min} minutes");
 
-    // 3b. Feriado check
-    $feriado_nome = verificar_feriado($inicio_dt, $clinica_id, $pdo);
-    if ($feriado_nome) {
-        json_error("Agendamento bloqueado: {$feriado_nome}.", 409);
-    }
-
     // 4. Check conflicts
     if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, $intervalo_min)) {
         $perfis_humanos = ['admin', 'recepcao'];

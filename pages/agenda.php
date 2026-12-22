@@ -293,6 +293,7 @@ let semanaOffset = 0;
 let psiId        = '';
 let sessoes      = [];
 let bloqueios    = [];
+let feriados     = [];
 let pacSearch    = null;
 
 // ---- Week helpers ----
@@ -329,22 +330,37 @@ async function carregarAgenda() {
   }
   const seg = getSegunda(semanaOffset);
   const sex = new Date(seg); sex.setDate(sex.getDate() + 5);
-  const [rSes, rBloq] = await Promise.all([
+  const ano = seg.getFullYear();
+  const [rSes, rBloq, rFer] = await Promise.all([
     get(`/sessoes/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
     get(`/bloqueios/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+    get(`/feriados/index.php?ano=${ano}`),
   ]);
   sessoes   = rSes?.ok  ? rSes.data  : [];
   bloqueios = rBloq?.ok ? rBloq.data : [];
+  feriados  = rFer?.ok  ? rFer.data  : [];
   renderAgenda(seg);
 }
 
 // ---- Render grid ----
+// ---- Feriados helpers ----
+const FER_COR  = { feriado: '#dc2626', recesso: '#ea580c', ferias: '#2563eb' };
+const FER_BG   = { feriado: 'rgba(220,38,38,.07)', recesso: 'rgba(234,88,12,.07)', ferias: 'rgba(37,99,235,.07)' };
+function ferHatch(cat) {
+  const c = FER_BG[cat] || 'rgba(0,0,0,.05)';
+  return `repeating-linear-gradient(-45deg,transparent,transparent 5px,${c} 5px,${c} 10px)`;
+}
+
 function renderAgenda(seg) {
   const dias = [];
   for (let i = 0; i < 6; i++) {
     const d = new Date(seg); d.setDate(d.getDate() + i);
     dias.push(d);
   }
+
+  // Build feriados map keyed by YYYY-MM-DD
+  const ferMap = {};
+  feriados.forEach(f => { if (parseInt(f.ativo)) ferMap[f.data] = f; });
 
   // Status marcados nos checkboxes
   const statusAtivos = new Set(
@@ -382,8 +398,17 @@ function renderAgenda(seg) {
   // Header
   let head = '<tr><th style="min-width:60px;">Hora</th>';
   dias.forEach(d => {
-    const hoje = fmtISO(new Date()) === fmtISO(d);
-    head += `<th style="${hoje ? 'background:var(--primary-light,#f0f4ff);' : ''}">${fmtDia(d)}</th>`;
+    const hoje   = fmtISO(new Date()) === fmtISO(d);
+    const ferDia = ferMap[fmtISO(d)];
+    const ferLabel = ferDia
+      ? `<div style="font-size:.65rem;font-weight:600;color:${FER_COR[ferDia.categoria]||'#dc2626'};
+                     margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;"
+              title="${ferDia.nome}">⚑ ${ferDia.nome}</div>`
+      : '';
+    const bgStyle = ferDia
+      ? `background:${ferHatch(ferDia.categoria)};`
+      : hoje ? 'background:var(--primary-light,#f0f4ff);' : '';
+    head += `<th style="${bgStyle}">${fmtDia(d)}${ferLabel}</th>`;
   });
   head += '</tr>';
   document.getElementById('agenda-head').innerHTML = head;
@@ -426,7 +451,9 @@ function renderAgenda(seg) {
                    </div>`;
         }
       });
-      body += `<td style="vertical-align:top;padding:.25rem;">${cell}</td>`;
+      const ferDiaCell = ferMap[fmtISO(d)];
+      const cellBg = ferDiaCell ? `background:${ferHatch(ferDiaCell.categoria)};` : '';
+      body += `<td style="vertical-align:top;padding:.25rem;${cellBg}">${cell}</td>`;
     });
     body += '</tr>';
   }

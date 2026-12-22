@@ -211,12 +211,6 @@ if ($method === 'PUT') {
             $novo_fim = new DateTime($b['fim']);
         }
 
-        // Feriado check
-        $feriado_nome = verificar_feriado($novo_inicio, $clinica_id, $pdo);
-        if ($feriado_nome) {
-            json_error("Agendamento bloqueado: {$feriado_nome}.", 409);
-        }
-
         // Conflict check (exclude current session)
         if (verificar_conflito_sessao(
             (int)$ses['psicologa_id'],
