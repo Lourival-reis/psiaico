@@ -69,6 +69,89 @@ if ($method === 'PUT') {
     $b     = body();
     $antes = $ses;
 
+    // Remarcar série: altera hora (e opcionalmente dia da semana) de todas as sessões futuras da série
+    if (!empty($b['remarcar_serie']) && !empty($ses['contrato_id'])) {
+        $nova_hora = $b['nova_hora'] ?? null;
+        if (!$nova_hora || !preg_match('/^\d{2}:\d{2}$/', $nova_hora)) {
+            json_error('Nova hora inválida.', 422);
+        }
+        [$h, $m] = explode(':', $nova_hora);
+        $h = (int)$h; $m = (int)$m;
+        if ($h < 0 || $h > 23 || $m < 0 || $m > 59) {
+            json_error('Nova hora inválida.', 422);
+        }
+
+        $novo_dia = isset($b['novo_dia_semana']) ? (int)$b['novo_dia_semana'] : null;
+
+        // Derive durations from current session
+        $ini_dt        = new DateTime($ses['inicio']);
+        $fim_dt        = new DateTime($ses['fim']);
+        $ocup_dt       = new DateTime($ses['ocupado_ate']);
+        $duracao_min   = (int)(($fim_dt->getTimestamp() - $ini_dt->getTimestamp()) / 60);
+        $intervalo_min = (int)(($ocup_dt->getTimestamp() - $fim_dt->getTimestamp()) / 60);
+        if ($duracao_min <= 0)  $duracao_min   = 50;
+        if ($intervalo_min < 0) $intervalo_min = 0;
+
+        // Fetch all non-terminal future sessions of the same contract (including current)
+        $stmtSr = $pdo->prepare(
+            "SELECT id, inicio, psicologa_id FROM sessoes
+             WHERE contrato_id = ?
+               AND DATE(inicio) >= CURDATE()
+               AND status NOT IN ('realizada','falta','cancelada_paciente',
+                                  'cancelada_paciente_tardio','cancelada_clinica','expirada')
+             ORDER BY inicio ASC"
+        );
+        $stmtSr->execute([$ses['contrato_id']]);
+        $sessoes_serie = $stmtSr->fetchAll();
+
+        $remarcadas = 0;
+        $conflitos  = 0;
+        $stmtUpd = $pdo->prepare(
+            'UPDATE sessoes SET inicio = ?, fim = ?, ocupado_ate = ? WHERE id = ?'
+        );
+        foreach ($sessoes_serie as $sr) {
+            $novo_ini = new DateTime($sr['inicio']);
+            // Apply day offset if requested
+            if ($novo_dia !== null) {
+                $dia_atual   = (int)$novo_ini->format('w'); // 0=sun, 6=sat
+                $offset_dias = $novo_dia - $dia_atual;
+                if ($offset_dias < 0) $offset_dias += 7;
+                if ($offset_dias > 0) $novo_ini->modify("+{$offset_dias} days");
+            }
+            // Apply new time
+            $novo_ini->setTime($h, $m, 0);
+            $novo_fim  = clone $novo_ini;
+            $novo_fim->modify("+{$duracao_min} minutes");
+            $novo_ocup = clone $novo_fim;
+            $novo_ocup->modify("+{$intervalo_min} minutes");
+
+            // Conflict check (exclude this session)
+            if (verificar_conflito_sessao(
+                (int)$sr['psicologa_id'], $novo_ini, $novo_fim, $intervalo_min, (int)$sr['id']
+            )) {
+                $conflitos++;
+                continue;
+            }
+
+            $stmtUpd->execute([
+                $novo_ini->format('Y-m-d H:i:s'),
+                $novo_fim->format('Y-m-d H:i:s'),
+                $novo_ocup->format('Y-m-d H:i:s'),
+                (int)$sr['id'],
+            ]);
+            $remarcadas++;
+        }
+
+        auditar((string)$payload['sub'], 'remarcar_serie', 'sessoes', $ses['contrato_id'], $antes, [
+            'nova_hora'          => $nova_hora,
+            'novo_dia_semana'    => $novo_dia,
+            '_serie_remarcadas'  => $remarcadas,
+            '_serie_conflitos'   => $conflitos,
+        ], $clinica_id);
+
+        json_ok(['_serie_remarcadas' => $remarcadas, '_serie_conflitos' => $conflitos]);
+    }
+
     $campos = [];
     $params = [];
 

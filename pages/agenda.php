@@ -108,6 +108,47 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- Modal remarcar série -->
+<div class="modal-overlay" id="modal-remarcar-serie">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <span class="modal-title">Remarcar Série</span>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-remarcar-serie')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:.87rem;color:var(--text-muted);margin-bottom:1rem;">
+        Altera o horário de todas as sessões futuras desta série (incluindo a atual).
+      </p>
+      <div class="form-group">
+        <label class="form-label">Nova hora *</label>
+        <input type="time" id="rem-hora" class="form-control">
+      </div>
+      <div class="form-group" style="margin-top:.5rem;">
+        <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
+          <input type="checkbox" id="rem-mover-dia" onchange="toggleRemMoverDia()">
+          <span>Mover para outro dia da semana</span>
+        </label>
+      </div>
+      <div class="form-group" id="rem-dia-grupo" style="display:none;">
+        <label class="form-label">Novo dia da semana</label>
+        <select id="rem-dia-semana" class="form-control">
+          <option value="1">Segunda-feira</option>
+          <option value="2">Terça-feira</option>
+          <option value="3">Quarta-feira</option>
+          <option value="4">Quinta-feira</option>
+          <option value="5">Sexta-feira</option>
+          <option value="6">Sábado</option>
+          <option value="0">Domingo</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-remarcar-serie')">Voltar</button>
+      <button class="btn btn-primary" onclick="confirmarRemarcarSerie()">Remarcar série</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal agendar -->
 <div class="modal-overlay" id="modal-agendar">
   <div class="modal" style="max-width:520px;">
@@ -393,12 +434,14 @@ function renderAgenda(seg) {
 }
 
 let sessaoAtualId = null;
+let sessaoAtual   = null;
 
 async function verSessao(id) {
   const r = await get(`/sessoes/item.php?id=${id}`);
   if (!r?.ok) { toast('Erro ao carregar sessão.', 'error'); return; }
   const s = r.data;
   sessaoAtualId = s.id;
+  sessaoAtual   = s;
 
   const dt     = new Date(s.inicio);
   const dtFim  = new Date(s.fim);
@@ -493,7 +536,10 @@ async function verSessao(id) {
     if (['agendada','confirmada'].includes(s.status)) {
       acoes.innerHTML = `
         <div style="display:flex;gap:.5rem;flex-wrap:wrap;width:100%;justify-content:space-between;align-items:center;">
-          <button class="btn btn-danger" onclick="abrirCancelamento()">Cancelar</button>
+          <div style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;">
+            <button class="btn btn-danger" onclick="abrirCancelamento()">Cancelar</button>
+            ${s.contrato_id ? `<button class="btn btn-outline" onclick="abrirRemarcarSerie()" style="font-size:.82rem;">Remarcar série</button>` : ''}
+          </div>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
             ${s.status === 'agendada' ? `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>` : ''}
             <button class="btn btn-primary" onclick="mudarStatus('realizada')">Realizada</button>
@@ -542,6 +588,44 @@ async function confirmarCancelamento() {
       : 'Sessão cancelada.';
     toast(msg, 'success');
     closeModal('modal-cancelar');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro.', 'error');
+  }
+}
+
+function abrirRemarcarSerie() {
+  closeModal('modal-sessao');
+  if (sessaoAtual?.inicio) {
+    const dt = new Date(sessaoAtual.inicio);
+    const hh = dt.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo', hour12: false});
+    document.getElementById('rem-hora').value = hh;
+  }
+  document.getElementById('rem-mover-dia').checked = false;
+  document.getElementById('rem-dia-grupo').style.display = 'none';
+  openModal('modal-remarcar-serie');
+}
+
+function toggleRemMoverDia() {
+  document.getElementById('rem-dia-grupo').style.display =
+    document.getElementById('rem-mover-dia').checked ? '' : 'none';
+}
+
+async function confirmarRemarcarSerie() {
+  const hora = document.getElementById('rem-hora').value;
+  if (!hora) { toast('Informe a nova hora.', 'error'); return; }
+  const body = { remarcar_serie: true, nova_hora: hora };
+  if (document.getElementById('rem-mover-dia').checked) {
+    body.novo_dia_semana = parseInt(document.getElementById('rem-dia-semana').value, 10);
+  }
+  const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
+  if (r?.ok) {
+    const remarcadas = r.data?._serie_remarcadas ?? 0;
+    const conflitos  = r.data?._serie_conflitos  ?? 0;
+    let msg = `${remarcadas} sessão(ões) remarcada(s).`;
+    if (conflitos > 0) msg += ` ${conflitos} com conflito (mantida(s) no horário original).`;
+    toast(msg, 'success');
+    closeModal('modal-remarcar-serie');
     carregarAgenda();
   } else {
     toast(r?.message || 'Erro.', 'error');
