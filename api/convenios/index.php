@@ -14,19 +14,30 @@ $pdo        = db();
 $clinica_id = clinica_id($payload);
 
 if ($method === 'GET') {
-    $sql    = 'SELECT * FROM convenios WHERE clinica_id = ?';
-    $params = [$clinica_id];
-    if (isset($_GET['ativo'])) {
-        $sql   .= ' AND ativo = ?';
-        $params[] = (int)$_GET['ativo'];
+    // v2: condicoes_acesso   v1: convenios
+    $ativo_filter = isset($_GET['ativo']) ? ' AND ativo = ?' : '';
+    $ativo_param  = isset($_GET['ativo']) ? [(int)$_GET['ativo']] : [];
+
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT id, nome, tipo, apelidos, codigo_link, forma_cobranca,
+                    exige_autorizacao, instrucoes_agente, encaminhamento, ativo
+             FROM condicoes_acesso
+             WHERE clinica_id = ?{$ativo_filter}
+             ORDER BY nome"
+        );
+        $stmt->execute(array_merge([$clinica_id], $ativo_param));
+    } catch (Throwable $e) {
+        // v1 fallback: convenios
+        $stmt = $pdo->prepare(
+            "SELECT * FROM convenios WHERE clinica_id = ?{$ativo_filter} ORDER BY nome"
+        );
+        $stmt->execute(array_merge([$clinica_id], $ativo_param));
     }
-    $sql .= ' ORDER BY nome';
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
+
     $rows = $stmt->fetchAll();
-    // Decode JSON fields
     foreach ($rows as &$r) {
-        $r['apelidos'] = $r['apelidos'] ? json_decode($r['apelidos'], true) : [];
+        $r['apelidos'] = !empty($r['apelidos']) ? json_decode($r['apelidos'], true) : [];
     }
     json_ok($rows);
 }
