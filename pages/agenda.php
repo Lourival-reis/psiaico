@@ -94,6 +94,12 @@ include __DIR__ . '/../components/layout.php';
         <label class="form-label">Motivo</label>
         <input type="text" id="cancel-motivo" class="form-control" placeholder="Opcional">
       </div>
+      <div class="form-group" style="margin-top:.5rem;">
+        <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
+          <input type="checkbox" id="cancel-serie">
+          <span>Cancelar também todas as sessões futuras desta série</span>
+        </label>
+      </div>
     </div>
     <div class="modal-footer">
       <button class="btn btn-outline" onclick="closeModal('modal-cancelar')">Voltar</button>
@@ -517,17 +523,24 @@ async function mudarStatus(novoStatus) {
 function abrirCancelamento() {
   closeModal('modal-sessao');
   document.getElementById('cancel-motivo').value = '';
+  document.getElementById('cancel-serie').checked = false;
   openModal('modal-cancelar');
 }
 
 async function confirmarCancelamento() {
   const tipo   = document.getElementById('cancel-tipo').value;
   const motivo = document.getElementById('cancel-motivo').value.trim();
+  const serie  = document.getElementById('cancel-serie').checked;
   const body   = { status: tipo };
   if (motivo) body.motivo_cancelamento = motivo;
+  if (serie)  body.cancelar_serie = true;
   const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
   if (r?.ok) {
-    toast('Sessão cancelada.', 'success');
+    const extra = r.data?._serie_canceladas;
+    const msg = extra > 0
+      ? `Sessão cancelada · mais ${extra} sessão(ões) futura(s) da série cancelada(s).`
+      : 'Sessão cancelada.';
+    toast(msg, 'success');
     closeModal('modal-cancelar');
     carregarAgenda();
   } else {

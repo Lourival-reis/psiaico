@@ -186,6 +186,60 @@ if ($method === 'PUT') {
         }
     }
 
+    // Cancelamento em série: cancela todas as sessões futuras do mesmo contrato
+    $serie_canceladas = 0;
+    if (!empty($b['cancelar_serie']) && ($status_cancelado ?? false) && !empty($ses['contrato_id'])) {
+        $cancelada_por_serie = str_starts_with($b['status'], 'cancelada_paciente') ? 'paciente' : 'clinica';
+        $stmtSerie = $pdo->prepare(
+            "UPDATE sessoes
+             SET status = ?, cancelada_em = NOW(), cancelada_por = ?, motivo_cancelamento = ?
+             WHERE contrato_id = ? AND id != ?
+               AND inicio > NOW()
+               AND status NOT IN ('realizada','falta','cancelada_paciente',
+                                  'cancelada_paciente_tardio','cancelada_clinica','expirada')"
+        );
+        $stmtSerie->execute([
+            $b['status'],
+            $cancelada_por_serie,
+            !empty($b['motivo_cancelamento']) ? $b['motivo_cancelamento'] : null,
+            $ses['contrato_id'],
+            $id,
+        ]);
+        $serie_canceladas = $stmtSerie->rowCount();
+        // Remove eventos do Google Calendar das sessões canceladas em série
+        if ($serie_canceladas > 0) {
+            require_once __DIR__ . '/../../includes/google_calendar.php';
+            require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+            try {
+                $stmtGc = $pdo->prepare(
+                    "SELECT id, google_event_id, google_psi_event_id, psicologa_id
+                     FROM sessoes
+                     WHERE contrato_id = ? AND id != ? AND inicio > NOW()
+                       AND status = ?"
+                );
+                $stmtGc->execute([$ses['contrato_id'], $id, $b['status']]);
+                foreach ($stmtGc->fetchAll() as $sc) {
+                    if (!empty($sc['google_event_id'])) {
+                        google_deletar_evento($sc['google_event_id'], $clinica_id, $pdo);
+                    }
+                    if (!empty($sc['google_psi_event_id'])) {
+                        psi_google_deletar_evento(
+                            $sc['google_psi_event_id'],
+                            (int)$sc['psicologa_id'],
+                            $clinica_id,
+                            $pdo
+                        );
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[Google Calendar serie cancel] ' . $e->getMessage());
+            }
+        }
+    }
+    if ($serie_canceladas > 0) {
+        $depois['_serie_canceladas'] = $serie_canceladas;
+    }
+
     json_ok($depois);
 }
 
