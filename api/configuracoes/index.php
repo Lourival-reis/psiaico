@@ -19,7 +19,7 @@ if ($method === 'GET') {
     $rows = $stmt->fetchAll();
 
     // Filtra chaves sensíveis para não-admins
-    $is_admin = ($payload['role'] ?? '') === 'admin';
+    $is_admin = in_array($payload['perfil'] ?? '', ['admin', 'superadmin'], true);
     if (!$is_admin) {
         $rows = array_filter($rows, function(array $row) use ($is_admin): bool {
             $k = strtolower($row['chave'] ?? '');

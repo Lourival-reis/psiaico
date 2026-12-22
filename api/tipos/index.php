@@ -14,16 +14,36 @@ $pdo        = db();
 $clinica_id = clinica_id($payload);
 
 if ($method === 'GET') {
-    $sql    = 'SELECT * FROM tipos_atendimento WHERE clinica_id = ?';
-    $params = [$clinica_id];
-    if (isset($_GET['ativo'])) {
-        $sql   .= ' AND ativo = ?';
-        $params[] = (int)$_GET['ativo'];
+    // v2: servicos + ofertas + formato_etapas
+    // v1 fallback: tipos_atendimento
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT sv.id, sv.nome,
+                    MIN(fe.duracao_min) AS duracao_min,
+                    MIN(fe.intervalo_apos_min) AS intervalo_apos_min
+             FROM servicos sv
+             JOIN ofertas of2 ON of2.servico_id = sv.id AND of2.clinica_id = ? AND of2.ativo = 1
+             JOIN formatos fm ON fm.id = of2.formato_id
+             JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+             WHERE sv.ativo = 1
+             GROUP BY sv.id
+             ORDER BY sv.nome'
+        );
+        $stmt->execute([$clinica_id]);
+        json_ok($stmt->fetchAll());
+    } catch (Throwable $e) {
+        // v1 fallback: tipos_atendimento
+        $sql    = 'SELECT id, nome, duracao_min, intervalo_apos_min FROM tipos_atendimento WHERE clinica_id = ?';
+        $params = [$clinica_id];
+        if (isset($_GET['ativo'])) {
+            $sql   .= ' AND ativo = ?';
+            $params[] = (int)$_GET['ativo'];
+        }
+        $sql .= ' ORDER BY nome';
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        json_ok($stmt->fetchAll());
     }
-    $sql .= ' ORDER BY nome';
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    json_ok($stmt->fetchAll());
 }
 
 if ($method === 'POST') {

@@ -1032,6 +1032,13 @@ function _ft_registrar_paciente(
         ];
     } catch (Throwable $e) {
         error_log('[WA] Erro ao registrar paciente: ' . $e->getMessage());
+        if ($e->getCode() === '23000' && strpos($e->getMessage(), 'telefone_e164') !== false) {
+            // Corrida entre busca e inserção — tenta carregar o registro já existente
+            $existente2 = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+            if ($existente2['encontrado']) {
+                return array_merge($existente2, ['ja_existia' => true]);
+            }
+        }
         return ['erro' => 'Não foi possível cadastrar. Tente novamente.'];
     }
 }
@@ -1106,25 +1113,30 @@ function _ft_criar_agendamento(
     $status = 'agendada';
 
     // v2: sessoes requer contrato_id — cria contrato avulso automaticamente
-    $pdo->prepare(
-        'INSERT INTO contratos
-            (clinica_id, paciente_id, psicologa_id, oferta_id, tipo, modalidade, data_inicio, status, origem)
-         VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?, ?)'
-    )->execute([
-        // Busca clinica_id via psicóloga
-        (function() use ($pdo, $psicologa_id) {
-            $r = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
-            $r->execute([$psicologa_id]);
-            return (int)$r->fetchColumn();
-        })(),
-        $paciente_id,
-        $psicologa_id,
-        (int)$tipo_row['oferta_id'],
-        'avulso',
-        $modalidade,
-        'ativo',
-        'agente',
-    ]);
+    try {
+        $pdo->prepare(
+            'INSERT INTO contratos
+                (clinica_id, paciente_id, psicologa_id, oferta_id, tipo, modalidade, data_inicio, status, origem)
+             VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?, ?)'
+        )->execute([
+            // Busca clinica_id via psicóloga
+            (function() use ($pdo, $psicologa_id) {
+                $r = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
+                $r->execute([$psicologa_id]);
+                return (int)$r->fetchColumn();
+            })(),
+            $paciente_id,
+            $psicologa_id,
+            (int)$tipo_row['oferta_id'],
+            'avulso',
+            $modalidade,
+            'ativo',
+            'agente',
+        ]);
+    } catch (Throwable $eCo) {
+        _wa_log_agent('criar_agendamento ERRO contrato', ['erro' => $eCo->getMessage(), 'oferta_id' => $tipo_row['oferta_id'], 'psicologa_id' => $psicologa_id]);
+        return ['erro' => 'Não foi possível criar o agendamento. A combinação de serviço e profissional pode estar inativa. Entre em contato com a clínica.'];
+    }
     $contrato_id = (int)$pdo->lastInsertId();
 
     try {

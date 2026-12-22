@@ -107,6 +107,10 @@ if ($method === 'POST') {
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
+        // Telefone duplicado — UNIQUE(clinica_id, telefone_e164)
+        if ($e->getCode() === '23000' && strpos($e->getMessage(), 'telefone_e164') !== false) {
+            json_error('Já existe um paciente cadastrado com este número de telefone.', 409, ['telefone_whatsapp' => 'Número já cadastrado']);
+        }
         json_error('Erro ao salvar paciente: ' . $e->getMessage(), 500);
     }
 

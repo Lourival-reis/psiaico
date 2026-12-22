@@ -15,9 +15,14 @@ $pdo        = db();
 $clinica_id = clinica_id($payload);
 
 if ($_SERVER['REQUEST_METHOD'] === 'DELETE') {
-    $stmt = $pdo->prepare('DELETE FROM whatsapp_conversas WHERE clinica_id = ?');
-    $stmt->execute([$clinica_id]);
-    $total = $stmt->rowCount();
+    $total = 0;
+    try {
+        $stmt = $pdo->prepare('DELETE FROM whatsapp_conversas WHERE clinica_id = ?');
+        $stmt->execute([$clinica_id]);
+        $total = $stmt->rowCount();
+    } catch (Throwable $e) {
+        // Tabela pode não existir nesta versão do schema — ignora
+    }
 
     auditar((string)$payload['sub'], 'zerar', 'whatsapp_conversas', 'all', null, ['total' => $total], $clinica_id);
     json_ok(['total' => $total]);

@@ -76,6 +76,29 @@ if ($method === 'GET') {
 
 if ($method === 'POST') {
     $b     = body();
+
+    // Compat v1: tipo_id/servico_id → resolve oferta_id antes da validação
+    if (!empty($b['tipo_id']) && empty($b['oferta_id']) && empty($b['contrato_id'])) {
+        $psicologa_resolve = (int)($b['psicologa_id'] ?? 0);
+        $condicao_resolve  = !empty($b['convenio_id']) ? (int)$b['convenio_id'] : 0;
+        try {
+            $stmtOfl = $pdo->prepare(
+                'SELECT of2.id FROM ofertas of2
+                 JOIN servicos sv ON sv.id = of2.servico_id AND sv.ativo = 1
+                 WHERE of2.clinica_id = ? AND of2.servico_id = ? AND of2.ativo = 1
+                 ORDER BY (of2.psicologa_id = ?) DESC, (of2.condicao_id = ?) DESC, of2.id ASC
+                 LIMIT 1'
+            );
+            $stmtOfl->execute([$clinica_id, (int)$b['tipo_id'], $psicologa_resolve, $condicao_resolve]);
+            $rowOfl = $stmtOfl->fetch();
+            if ($rowOfl) {
+                $b['oferta_id'] = $rowOfl['id'];
+            }
+        } catch (Throwable $e) {
+            // servicos/ofertas não existem (schema v1) — deixa validação abaixo rejeitar
+        }
+    }
+
     $erros = [];
     if (empty($b['paciente_id']))  $erros['paciente_id']  = 'Obrigatório';
     if (empty($b['psicologa_id'])) $erros['psicologa_id'] = 'Obrigatório';

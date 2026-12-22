@@ -40,7 +40,7 @@ function wa_config(int $clinica_id): array {
     // try/catch: tabela pode ainda não existir se migration v13 não foi rodada
     try {
         $stmt2 = $pdo->prepare(
-            "SELECT phone_number_id, access_token
+            "SELECT phone_number_id, access_token_crypt
              FROM whatsapp_contas
              WHERE clinica_id = ? AND status = 'connected'
              ORDER BY connected_at DESC LIMIT 1"
@@ -49,7 +49,7 @@ function wa_config(int $clinica_id): array {
         $conta = $stmt2->fetch();
         if ($conta) {
             $cfg['wa_phone_number_id'] = $conta['phone_number_id'];
-            $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token']);
+            $cfg['wa_access_token']    = wa_token_decrypt($conta['access_token_crypt']);
         }
     } catch (Throwable $e) {
         // whatsapp_contas ainda não existe — ignora e usa apenas configuracoes
