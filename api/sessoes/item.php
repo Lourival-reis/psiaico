@@ -49,10 +49,19 @@ if ($method === 'GET') {
     );
     $stmtT2->execute([$id]);
 
+    // v2: nome do usuário que criou a sessão
+    $criado_por_nome = null;
+    if (!empty($ses['criado_por_usuario_id'])) {
+        $stmtU = $pdo->prepare('SELECT nome FROM usuarios WHERE id = ?');
+        $stmtU->execute([$ses['criado_por_usuario_id']]);
+        $criado_por_nome = $stmtU->fetchColumn() ?: null;
+    }
+
     $result = $ses;
     $result['paciente']          = $pac ? paciente_para_painel($pac, $payload['perfil']) : null;
     $result['psicologa']         = $stmtPsi->fetch();
     $result['tipo']              = $stmtT2->fetch() ?: null;
+    $result['criado_por_nome']   = $criado_por_nome;
     json_ok($result);
 }
 

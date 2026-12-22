@@ -414,10 +414,16 @@ async function verSessao(id) {
     </div>
 
     ${(() => {
-      const viaWa      = s.origem === 'whatsapp';
-      const origemLabel = viaWa ? 'WhatsApp' : s.origem === 'painel' ? 'Painel' : (s.origem || '—');
-      const criadoPor   = s.criado_por === 'agente_whatsapp' ? 'Agente WhatsApp'
-                        : s.criado_por ? s.criado_por : '—';
+      // v2: origem='agente'; v1: origem='whatsapp' + criado_por='agente_whatsapp'
+      const isAgente    = s.origem === 'agente' || s.criado_por === 'agente_whatsapp';
+      const origemLabel = isAgente        ? 'WhatsApp (Agente)'
+                        : s.origem === 'painel' ? 'Painel'
+                        : (s.origem || '—');
+      // v2: criado_por_nome (nome do usuário); v1: criado_por (string)
+      const criadoPor   = isAgente        ? 'Agente WhatsApp'
+                        : s.criado_por_nome ? s.criado_por_nome
+                        : s.criado_por      ? s.criado_por
+                        : '—';
       const fone        = s.paciente?.telefone_whatsapp
                         ? `+${s.paciente.cod_pais||'55'} ${s.paciente.telefone_whatsapp}` : '';
       const criadoEm    = s.criado_em
@@ -426,7 +432,7 @@ async function verSessao(id) {
       return `<div style="margin-top:.8rem;padding:.7rem;background:var(--bg-muted,#f8f9fa);border-radius:6px;font-size:.8rem;color:var(--text-muted);">
         <div style="font-weight:600;margin-bottom:.35rem;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;">Registro de agendamento</div>
         <div style="display:grid;grid-template-columns:auto 1fr;gap:.2rem .6rem;align-items:start;">
-          <span>Via</span><span style="color:var(--text);">${origemLabel}${viaWa && fone ? ` — ${fone}` : ''}</span>
+          <span>Via</span><span style="color:var(--text);">${origemLabel}${isAgente && fone ? ` — ${fone}` : ''}</span>
           <span>Por</span><span style="color:var(--text);">${criadoPor}</span>
           <span>Em</span><span style="color:var(--text);">${criadoEm}</span>
         </div>
