@@ -16,28 +16,31 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-$stmt = $pdo->prepare('SELECT * FROM convenios WHERE id = ? AND clinica_id = ?');
+// v2: tabela convenios → condicoes_acesso
+$stmt = $pdo->prepare('SELECT * FROM condicoes_acesso WHERE id = ? AND clinica_id = ?');
 $stmt->execute([$id, $clinica_id]);
 $conv = $stmt->fetch();
 if (!$conv) json_error('Convênio não encontrado.', 404);
 $conv['apelidos'] = $conv['apelidos'] ? json_decode($conv['apelidos'], true) : [];
 
 if ($method === 'GET') {
-    // Include valores and psicologas
+    // v2: convenio_valores → ofertas (valores definidos por oferta, não por convenio diretamente)
     $stmtV = $pdo->prepare(
-        'SELECT cv.*, ta.nome AS tipo_nome
-         FROM convenio_valores cv
-         JOIN tipos_atendimento ta ON ta.id = cv.tipo_id
-         WHERE cv.convenio_id = ?'
+        'SELECT of2.id, sv.nome AS tipo_nome, of2.valor_paciente, of2.valor_terceiro AS valor_convenio,
+                of2.percentual_repasse
+         FROM ofertas of2
+         JOIN servicos sv ON sv.id = of2.servico_id
+         WHERE of2.condicao_id = ? AND of2.clinica_id = ? AND of2.ativo = 1'
     );
-    $stmtV->execute([$id]);
+    $stmtV->execute([$id, $clinica_id]);
     $conv['convenio_valores'] = $stmtV->fetchAll();
 
+    // v2: psicologa_convenios → psicologa_condicoes
     $stmtP = $pdo->prepare(
         'SELECT p.id, p.nome_exibicao, p.crp
-         FROM psicologa_convenios pc
+         FROM psicologa_condicoes pc
          JOIN psicologas p ON p.id = pc.psicologa_id
-         WHERE pc.convenio_id = ?'
+         WHERE pc.condicao_id = ?'
     );
     $stmtP->execute([$id]);
     $conv['psicologa_convenios'] = $stmtP->fetchAll();
@@ -52,12 +55,17 @@ if ($method === 'PUT') {
 
     $campos = [];
     $params = [];
+    // v2: categoria → tipo; campos com nomes compatíveis mantidos
     $permitidos = [
-        'nome', 'codigo_link', 'categoria', 'forma_cobranca', 'exige_autorizacao',
+        'nome', 'codigo_link', 'tipo', 'forma_cobranca', 'exige_autorizacao', 'exige_elegibilidade',
         'limite_sessoes_periodo', 'periodo_limite', 'prazo_pagamento_dias',
-        'instrucoes_agente', 'encaminhamento', 'ativo'
+        'instrucoes_agente', 'encaminhamento', 'ativo', 'apresentacao'
     ];
-    $bools = ['exige_autorizacao', 'ativo'];
+    // Aceita 'categoria' do frontend como alias de 'tipo'
+    if (array_key_exists('categoria', $b) && !array_key_exists('tipo', $b)) {
+        $b['tipo'] = $b['categoria'];
+    }
+    $bools = ['exige_autorizacao', 'exige_elegibilidade', 'ativo'];
     foreach ($permitidos as $c) {
         if (array_key_exists($c, $b)) {
             $campos[] = "$c = ?";
@@ -74,40 +82,40 @@ if ($method === 'PUT') {
     if ($campos) {
         $params[] = $id;
         $params[] = $clinica_id;
-        $pdo->prepare('UPDATE convenios SET ' . implode(', ', $campos) . ' WHERE id = ? AND clinica_id = ?')
+        $pdo->prepare('UPDATE condicoes_acesso SET ' . implode(', ', $campos) . ' WHERE id = ? AND clinica_id = ?')
             ->execute($params);
     }
 
-    // Replace convenio_valores if provided
+    // v2: valores definidos nas ofertas, não em convenio_valores
+    // Mantém suporte legado ao campo 'valores' para não quebrar o frontend
     if (isset($b['valores']) && is_array($b['valores'])) {
-        $pdo->prepare('DELETE FROM convenio_valores WHERE convenio_id = ?')->execute([$id]);
-        $stmtIns = $pdo->prepare(
-            'INSERT INTO convenio_valores
-                (convenio_id, tipo_id, valor_paciente, valor_convenio, percentual_repasse_psicologa)
-             VALUES (?, ?, ?, ?, ?)'
-        );
+        // Atualiza valor_paciente e valor_terceiro nas ofertas desta condição
         foreach ($b['valores'] as $v) {
             if (empty($v['tipo_id'])) continue;
-            $stmtIns->execute([
-                $id,
-                (int)$v['tipo_id'],
+            // Busca oferta pela condição + serviço correspondente ao tipo antigo
+            $pdo->prepare(
+                'UPDATE ofertas SET valor_paciente = ?, valor_terceiro = ?
+                 WHERE condicao_id = ? AND clinica_id = ? AND servico_id = ?'
+            )->execute([
                 (float)($v['valor_paciente'] ?? 0),
                 (float)($v['valor_convenio'] ?? 0),
-                isset($v['percentual_repasse_psicologa']) ? (float)$v['percentual_repasse_psicologa'] : null,
+                $id,
+                $clinica_id,
+                (int)$v['tipo_id'],
             ]);
         }
     }
 
-    $depois = $pdo->query("SELECT * FROM convenios WHERE id = $id")->fetch();
+    $depois = $pdo->query("SELECT * FROM condicoes_acesso WHERE id = $id")->fetch();
     $depois['apelidos'] = $depois['apelidos'] ? json_decode($depois['apelidos'], true) : [];
-    auditar((string)$payload['sub'], 'atualizar', 'convenios', $id, $antes, $depois, $clinica_id);
+    auditar((string)$payload['sub'], 'atualizar', 'condicoes_acesso', $id, $antes, $depois, $clinica_id);
     json_ok($depois);
 }
 
 if ($method === 'DELETE') {
     auth_role('admin');
-    $pdo->prepare('UPDATE convenios SET ativo = 0 WHERE id = ? AND clinica_id = ?')->execute([$id, $clinica_id]);
-    auditar((string)$payload['sub'], 'inativar', 'convenios', $id, $conv, null, $clinica_id);
+    $pdo->prepare('UPDATE condicoes_acesso SET ativo = 0 WHERE id = ? AND clinica_id = ?')->execute([$id, $clinica_id]);
+    auditar((string)$payload['sub'], 'inativar', 'condicoes_acesso', $id, $conv, null, $clinica_id);
     json_ok(['inativado' => true]);
 }
 

@@ -18,9 +18,10 @@ if ($method === 'GET') {
     $pac_id = (int)($_GET['paciente_id'] ?? 0);
     if (!$pac_id) json_error('paciente_id obrigatório.', 400);
 
+    // v2: tabela atestados → documentos_emitidos
     $stmt = $pdo->prepare(
         'SELECT a.*, ps.nome_exibicao AS psicologa_nome, pac.nome_registro AS paciente_nome
-         FROM atestados a
+         FROM documentos_emitidos a
          JOIN psicologas ps  ON ps.id = a.psicologa_id
          JOIN pacientes  pac ON pac.id = a.paciente_id
          WHERE a.clinica_id = ? AND a.paciente_id = ?
@@ -38,9 +39,10 @@ if ($method === 'POST') {
     if (!$pac_id) json_error('paciente_id obrigatório.', 400);
     if (empty($b['data_atendimento'])) json_error('data_atendimento obrigatório.', 400);
 
-    // Busca paciente
+    // Busca paciente — v2: cpf → cpf_crypt, psicologa_id → psicologa_referencia_id
     $stmtPac = $pdo->prepare(
-        'SELECT id, nome_registro, nome_social, cpf, psicologa_id FROM pacientes WHERE id = ? AND clinica_id = ?'
+        'SELECT id, nome_registro, nome_social, cpf_crypt AS cpf, psicologa_referencia_id AS psicologa_id
+         FROM pacientes WHERE id = ? AND clinica_id = ?'
     );
     $stmtPac->execute([$pac_id, $clinica_id]);
     $pac = $stmtPac->fetch();
@@ -80,17 +82,25 @@ if ($method === 'POST') {
         : ((!empty($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . APP_BASE);
     $verify_url = $public_base . '/api/atestados/verificar.php?h=' . $hash;
 
-    $tipo       = in_array($b['tipo'] ?? '', ['comparecimento','encaminhamento','outro'], true)
-                  ? $b['tipo']
-                  : 'comparecimento';
+    // v2: tipos válidos em documentos_emitidos.tipo ENUM
+    $tipos_validos = ['declaracao','atestado_psicologico','relatorio','relatorio_multiprofissional',
+                      'laudo','parecer','encaminhamento','outro'];
+    // Mapeia tipos legados para v2
+    $tipo_mapa = ['comparecimento' => 'declaracao'];
+    $tipo_input = $b['tipo'] ?? 'comparecimento';
+    $tipo = in_array($tipo_input, $tipos_validos, true)
+            ? $tipo_input
+            : ($tipo_mapa[$tipo_input] ?? 'declaracao');
+
     $finalidade = !empty($b['finalidade']) ? trim($b['finalidade']) : null;
     $sessao_id  = !empty($b['sessao_id']) ? (int)$b['sessao_id'] : null;
     $hora_ini   = !empty($b['hora_inicio']) ? $b['hora_inicio'] : null;
     $hora_fim   = !empty($b['hora_fim'])    ? $b['hora_fim']    : null;
     $gerado_por = (int)$payload['sub'];
 
+    // v2: INSERT em documentos_emitidos
     $stmt = $pdo->prepare(
-        'INSERT INTO atestados
+        'INSERT INTO documentos_emitidos
             (clinica_id, paciente_id, psicologa_id, sessao_id, tipo, finalidade, hash_verificacao,
              data_atendimento, hora_inicio, hora_fim, gerado_em, gerado_por)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?)'

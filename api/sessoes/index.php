@@ -17,15 +17,22 @@ $pdo        = db();
 $clinica_id = clinica_id($payload);
 
 if ($method === 'GET') {
+    // v2: sessoes.tipo_id foi removido — tipo vem via contratos→ofertas→servicos
+    // Mantém compatibilidade de resposta JSON com v1 (tipo_nome, duracao_min via JOIN)
     $sql = "
         SELECT s.*,
                p.nome_registro, p.nome_social, p.apelido,
                ps.nome_exibicao AS psicologa_nome,
-               t.nome AS tipo_nome, t.duracao_min
+               sv.nome AS tipo_nome,
+               fe.duracao_min
         FROM sessoes s
-        JOIN pacientes p  ON p.id  = s.paciente_id AND p.clinica_id = ?
+        JOIN pacientes p   ON p.id  = s.paciente_id AND p.clinica_id = ?
         JOIN psicologas ps ON ps.id = s.psicologa_id AND ps.clinica_id = ?
-        JOIN tipos_atendimento t ON t.id = s.tipo_id
+        JOIN contratos co  ON co.id = s.contrato_id
+        JOIN ofertas of2   ON of2.id = co.oferta_id
+        JOIN servicos sv   ON sv.id  = of2.servico_id
+        JOIN formatos fm   ON fm.id  = of2.formato_id
+        JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = s.etapa_ordem
         WHERE 1=1
     ";
     $params = [$clinica_id, $clinica_id];
@@ -72,87 +79,109 @@ if ($method === 'POST') {
     $erros = [];
     if (empty($b['paciente_id']))  $erros['paciente_id']  = 'Obrigatório';
     if (empty($b['psicologa_id'])) $erros['psicologa_id'] = 'Obrigatório';
-    if (empty($b['tipo_id']))      $erros['tipo_id']       = 'Obrigatório';
     if (empty($b['modalidade']))   $erros['modalidade']    = 'Obrigatório';
     if (empty($b['inicio']))       $erros['inicio']        = 'Obrigatório';
+    // v2: contrato_id obrigatório OU oferta_id para criar contrato avulso
+    if (empty($b['contrato_id']) && empty($b['oferta_id'])) {
+        $erros['contrato_id'] = 'Obrigatório (ou oferta_id para sessão avulsa)';
+    }
     if ($erros) json_error('Dados inválidos.', 422, $erros);
 
     $paciente_id  = (int)$b['paciente_id'];
     $psicologa_id = (int)$b['psicologa_id'];
-    $tipo_id      = (int)$b['tipo_id'];
-    $convenio_id  = !empty($b['convenio_id']) ? (int)$b['convenio_id'] : null;
     $modalidade   = $b['modalidade'];
     $inicio_str   = $b['inicio'];
+    $condicao_id  = !empty($b['convenio_id']) ? (int)$b['convenio_id'] : null; // compat: convenio_id → condicao_id
 
-    // 2. Check tipo
-    $stmtT = $pdo->prepare('SELECT * FROM tipos_atendimento WHERE id = ? AND ativo = 1');
-    $stmtT->execute([$tipo_id]);
-    $tipo = $stmtT->fetch();
-    if (!$tipo) json_error('Tipo de atendimento não encontrado ou inativo.', 422);
+    // 2. Resolve contrato_id (cria contrato avulso se necessário)
+    if (!empty($b['contrato_id'])) {
+        $contrato_id = (int)$b['contrato_id'];
+        $stmtCo = $pdo->prepare('SELECT co.*, of2.formato_id, fe.duracao_min, fe.intervalo_apos_min
+            FROM contratos co
+            JOIN ofertas of2 ON of2.id = co.oferta_id
+            JOIN formatos fm ON fm.id = of2.formato_id
+            JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+            WHERE co.id = ? AND co.clinica_id = ?');
+        $stmtCo->execute([$contrato_id, $clinica_id]);
+        $contrato = $stmtCo->fetch();
+        if (!$contrato) json_error('Contrato não encontrado.', 422);
+        $duracao_min   = (int)$contrato['duracao_min'];
+        $intervalo_min = (int)$contrato['intervalo_apos_min'];
+        $valor_paciente = 0;
+        $valor_terceiro = 0;
+    } else {
+        // Cria contrato avulso on-the-fly a partir de oferta_id
+        $oferta_id = (int)$b['oferta_id'];
+        $stmtOf = $pdo->prepare('SELECT of2.*, fe.duracao_min, fe.intervalo_apos_min
+            FROM ofertas of2
+            JOIN formatos fm ON fm.id = of2.formato_id
+            JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+            WHERE of2.id = ? AND of2.clinica_id = ? AND of2.ativo = 1');
+        $stmtOf->execute([$oferta_id, $clinica_id]);
+        $oferta = $stmtOf->fetch();
+        if (!$oferta) json_error('Oferta não encontrada ou inativa.', 422);
 
-    // 3. Check elegibilidade
-    if ($tipo['exige_elegibilidade']) {
-        $stmtP = $pdo->prepare('SELECT elegivel_social FROM pacientes WHERE id = ?');
-        $stmtP->execute([$paciente_id]);
-        $pac = $stmtP->fetch();
-        if (!$pac || !$pac['elegivel_social']) {
-            json_error('Paciente não elegível para este tipo de atendimento.', 422);
-        }
+        $duracao_min    = (int)$oferta['duracao_min'];
+        $intervalo_min  = (int)$oferta['intervalo_apos_min'];
+        $valor_paciente = (float)$oferta['valor_paciente'];
+        $valor_terceiro = (float)$oferta['valor_terceiro'];
+
+        $pdo->prepare(
+            'INSERT INTO contratos
+                (clinica_id, paciente_id, psicologa_id, oferta_id, tipo, modalidade, sala_id, data_inicio, status, origem)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?)'
+        )->execute([
+            $clinica_id, $paciente_id, $psicologa_id, $oferta_id, 'avulso',
+            $modalidade, !empty($b['sala_id']) ? (int)$b['sala_id'] : null,
+            'ativo', $b['origem'] ?? 'painel',
+        ]);
+        $contrato_id = (int)$pdo->lastInsertId();
     }
 
-    // 4. Resolve valores
-    try {
-        $vs = resolver_valor($tipo_id, $psicologa_id, $convenio_id);
-    } catch (RuntimeException $e) {
-        json_error($e->getMessage(), 422);
-    }
-
-    // 5. Calculate fim
+    // 3. Calculate fim
     $inicio_dt = new DateTime($inicio_str);
     $fim_dt    = clone $inicio_dt;
-    $fim_dt->modify('+' . (int)$tipo['duracao_min'] . ' minutes');
+    $fim_dt->modify("+{$duracao_min} minutes");
+    $ocupado_ate = clone $fim_dt;
+    $ocupado_ate->modify("+{$intervalo_min} minutes");
 
-    // 6. Check conflicts
-    $intervalo = (int)$tipo['intervalo_apos_min'];
-    if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, $intervalo)) {
-        // Humanos (admin/recepcao) podem forçar com confirmação explícita
+    // 4. Check conflicts
+    if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, $intervalo_min)) {
         $perfis_humanos = ['admin', 'recepcao'];
         $forcar = !empty($b['forcar']) && in_array($payload['perfil'], $perfis_humanos, true);
         if (!$forcar) {
             json_error('Conflito de horário: profissional já possui sessão neste período.', 409);
         }
-        // Prossegue com sobreposição — será auditado
     }
 
-    // 7. Determine status
+    // 5. Determine status
     $origem = $b['origem'] ?? 'painel';
-    $status = ($tipo['exige_confirmacao_humana'] && $origem === 'whatsapp')
-        ? 'pendente_aprovacao'
-        : 'agendada';
+    $status = 'agendada';
 
-    // 8. Insert
+    // 6. Insert v2
     $sala_id = !empty($b['sala_id']) ? (int)$b['sala_id'] : null;
     $stmtI   = $pdo->prepare(
         'INSERT INTO sessoes
-            (paciente_id, psicologa_id, tipo_id, sala_id, modalidade,
-             inicio, fim, status, convenio_id, valor_paciente, valor_convenio,
-             origem, criado_por)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            (clinica_id, contrato_id, paciente_id, psicologa_id, sala_id, modalidade,
+             inicio, fim, ocupado_ate, status, valor_paciente, valor_terceiro,
+             origem, criado_por_usuario_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmtI->execute([
+        $clinica_id,
+        $contrato_id,
         $paciente_id,
         $psicologa_id,
-        $tipo_id,
         $sala_id,
         $modalidade,
         $inicio_dt->format('Y-m-d H:i:s'),
         $fim_dt->format('Y-m-d H:i:s'),
+        $ocupado_ate->format('Y-m-d H:i:s'),
         $status,
-        $convenio_id,
-        $vs->valor_paciente,
-        $vs->valor_convenio,
+        $valor_paciente,
+        $valor_terceiro,
         $origem,
-        (string)$payload['sub'],
+        (int)$payload['sub'],
     ]);
     $newId = $pdo->lastInsertId();
     $nova  = $pdo->query("SELECT * FROM sessoes WHERE id = $newId")->fetch();
@@ -173,11 +202,21 @@ if ($method === 'POST') {
         $pac_row       = $stmtPac->fetch();
         $paciente_nome = ($pac_row['nome_social'] ?: $pac_row['nome_registro']) ?? '';
 
+        // Busca nome do serviço via contrato (v2: sessoes não tem tipo_id diretamente)
+        $stmtSrv = $pdo->prepare(
+            'SELECT sv.nome FROM contratos co
+             JOIN ofertas of2 ON of2.id = co.oferta_id
+             JOIN servicos sv ON sv.id  = of2.servico_id
+             WHERE co.id = ?'
+        );
+        $stmtSrv->execute([$contrato_id]);
+        $servico_nome = $stmtSrv->fetchColumn() ?: 'Sessão';
+
         // Calendário da clínica (Meet)
         $dados_evento = [
             'inicio'         => $inicio_dt->format('Y-m-d H:i:s'),
             'fim'            => $fim_dt->format('Y-m-d H:i:s'),
-            'tipo_nome'      => $tipo['nome'] ?? '',
+            'tipo_nome'      => $servico_nome,
             'psicologa_nome' => $psicologa_nome,
             'paciente_nome'  => $paciente_nome,
             'modalidade'     => $modalidade,

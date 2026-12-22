@@ -39,48 +39,37 @@ if ($method === 'POST') {
     if (empty($b['crp']))           $erros['crp']           = 'Obrigatório';
     if ($erros) json_error('Dados inválidos.', 422, $erros);
 
-    $generos_validos = ['feminino', 'masculino', 'nao_binario'];
+    $generos_validos = ['feminino', 'masculino', 'nao_binario', 'outro'];
     $genero = in_array($b['genero'] ?? '', $generos_validos) ? $b['genero'] : null;
 
-    $especialidades_raw = $b['especialidades'] ?? [];
-    $especialidades = is_array($especialidades_raw) && count($especialidades_raw) > 0
-        ? json_encode(array_values($especialidades_raw), JSON_UNESCAPED_UNICODE)
-        : null;
-
-    $publicos_raw = $b['publicos'] ?? [];
-    $publicos = is_array($publicos_raw) && count($publicos_raw) > 0
-        ? json_encode(array_values($publicos_raw), JSON_UNESCAPED_UNICODE)
-        : null;
-
-    $gen_atend_raw = $b['generos_atendidos'] ?? [];
-    $generos_atendidos = is_array($gen_atend_raw) && count($gen_atend_raw) > 0
-        ? json_encode(array_values($gen_atend_raw), JSON_UNESCAPED_UNICODE)
-        : null;
+    // v2: especialidades, publicos, generos_atendidos saíram da tabela psicologas
+    // (gerenciados via psicologa_publicos, psicologa_abordagens, etc.)
+    // telefone_whatsapp → telefone_e164
 
     $stmt = $pdo->prepare(
         'INSERT INTO psicologas
-            (clinica_id, nome_exibicao, pronome_tratamento, crp, telefone_whatsapp, email,
-             genero, especialidades, publicos, generos_atendidos,
-             atende_online, atende_presencial, percentual_repasse)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            (clinica_id, nome_exibicao, pronome_tratamento, crp, telefone_e164, email,
+             genero, atende_online, atende_presencial, percentual_repasse)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
         $clinica_id,
         trim($b['nome_exibicao']),
         isset($b['pronome_tratamento']) && $b['pronome_tratamento'] !== '' ? trim($b['pronome_tratamento']) : null,
         trim($b['crp']),
-        $b['telefone_whatsapp'] ?? null,
+        $b['telefone_whatsapp'] ?? $b['telefone_e164'] ?? null, // aceita ambos do frontend
         $b['email']             ?? null,
         $genero,
-        $especialidades,
-        $publicos,
-        $generos_atendidos,
         isset($b['atende_online'])      ? (int)(bool)$b['atende_online']     : 0,
         isset($b['atende_presencial'])  ? (int)(bool)$b['atende_presencial'] : 1,
         isset($b['percentual_repasse']) ? (float)$b['percentual_repasse']    : 50.00,
     ]);
     $id   = $pdo->lastInsertId();
     $nova = $pdo->query("SELECT * FROM psicologas WHERE id = $id")->fetch();
+    // Para compatibilidade de resposta: mapeia telefone_e164 → telefone_whatsapp
+    if ($nova) {
+        $nova['telefone_whatsapp'] = $nova['telefone_e164'] ?? null;
+    }
     auditar((string)$payload['sub'], 'criar', 'psicologas', $id, null, $nova, $clinica_id);
     json_ok($nova, 201);
 }

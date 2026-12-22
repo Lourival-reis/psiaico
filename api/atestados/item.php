@@ -18,11 +18,11 @@ if ($method !== 'GET') json_error('Método não permitido.', 405);
 $id = (int)($_GET['id'] ?? 0);
 if (!$id) json_error('ID obrigatório.', 400);
 
-// Busca atestado com joins
+// v2: tabela atestados → documentos_emitidos; cpf → cpf_crypt
 $stmtA = $pdo->prepare(
     'SELECT a.*, pac.nome_registro AS paciente_nome, pac.nome_social AS paciente_nome_social,
-            pac.cpf AS paciente_cpf
-     FROM atestados a
+            pac.cpf_crypt AS paciente_cpf
+     FROM documentos_emitidos a
      JOIN pacientes pac ON pac.id = a.paciente_id
      WHERE a.id = ? AND a.clinica_id = ?'
 );

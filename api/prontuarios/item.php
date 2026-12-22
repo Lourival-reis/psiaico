@@ -19,10 +19,14 @@ $psi_id     = $payload['psi_id'] ?? null;
 
 if (!$id) json_error('ID inválido.', 400);
 
+// v2: entradas de prontuário ficam em evolucoes; prontuarios é tabela-header
+// O id recebido aqui é o id de evolucoes (compatibilidade com frontend)
 $stmt = $pdo->prepare(
-    'SELECT pr.*, ps.nome_exibicao AS psicologa_nome
-     FROM prontuarios pr JOIN psicologas ps ON ps.id = pr.psicologa_id
-     WHERE pr.id = ? AND pr.clinica_id = ?'
+    'SELECT ev.*, ev.texto_crypt AS texto, ps.nome_exibicao AS psicologa_nome, pr.clinica_id
+     FROM evolucoes ev
+     JOIN prontuarios pr ON pr.id = ev.prontuario_id
+     JOIN psicologas  ps ON ps.id = ev.psicologa_id
+     WHERE ev.id = ? AND pr.clinica_id = ?'
 );
 $stmt->execute([$id, $clinica_id]);
 $reg = $stmt->fetch();
@@ -42,20 +46,20 @@ if ($method === 'PUT') {
     if (empty($b['texto'])) json_error('texto obrigatório.', 400);
 
     $pdo->prepare(
-        'UPDATE prontuarios SET texto = ?, atualizado_em = NOW() WHERE id = ?'
+        'UPDATE evolucoes SET texto_crypt = ?, atualizado_em = NOW() WHERE id = ?'
     )->execute([trim($b['texto']), $id]);
 
-    auditar((string)$payload['sub'], 'atualizar', 'prontuarios', $id, ['texto' => $reg['texto']], ['texto' => $b['texto']], $clinica_id);
-    $atualizado = $pdo->query("SELECT pr.*, ps.nome_exibicao AS psicologa_nome
-                               FROM prontuarios pr JOIN psicologas ps ON ps.id = pr.psicologa_id
-                               WHERE pr.id = $id")->fetch();
+    auditar((string)$payload['sub'], 'atualizar', 'evolucoes', $id, ['texto' => $reg['texto']], ['texto' => $b['texto']], $clinica_id);
+    $atualizado = $pdo->query("SELECT ev.*, ev.texto_crypt AS texto, ps.nome_exibicao AS psicologa_nome
+                               FROM evolucoes ev JOIN psicologas ps ON ps.id = ev.psicologa_id
+                               WHERE ev.id = $id")->fetch();
     json_ok($atualizado);
 }
 
 if ($method === 'DELETE') {
     auth_role('admin');
-    $pdo->prepare('DELETE FROM prontuarios WHERE id = ?')->execute([$id]);
-    auditar((string)$payload['sub'], 'excluir', 'prontuarios', $id, $reg, null, $clinica_id);
+    $pdo->prepare('DELETE FROM evolucoes WHERE id = ?')->execute([$id]);
+    auditar((string)$payload['sub'], 'excluir', 'evolucoes', $id, $reg, null, $clinica_id);
     json_ok(['excluido' => true]);
 }
 

@@ -36,13 +36,23 @@ if ($method === 'GET') {
     $stmtPsi = $pdo->prepare('SELECT id, nome_exibicao, crp FROM psicologas WHERE id = ?');
     $stmtPsi->execute([$ses['psicologa_id']]);
 
-    $stmtT = $pdo->prepare('SELECT id, nome, duracao_min FROM tipos_atendimento WHERE id = ?');
-    $stmtT->execute([$ses['tipo_id']]);
+    // v2: tipo vem via contratos→ofertas→servicos/formatos
+    $stmtT2 = $pdo->prepare(
+        'SELECT sv.id, sv.nome, fe.duracao_min
+         FROM sessoes s2
+         JOIN contratos co ON co.id = s2.contrato_id
+         JOIN ofertas of2  ON of2.id = co.oferta_id
+         JOIN servicos sv  ON sv.id  = of2.servico_id
+         JOIN formatos fm  ON fm.id  = of2.formato_id
+         JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = s2.etapa_ordem
+         WHERE s2.id = ?'
+    );
+    $stmtT2->execute([$id]);
 
     $result = $ses;
     $result['paciente']          = $pac ? paciente_para_painel($pac, $payload['perfil']) : null;
     $result['psicologa']         = $stmtPsi->fetch();
-    $result['tipo']              = $stmtT->fetch();
+    $result['tipo']              = $stmtT2->fetch() ?: null;
     json_ok($result);
 }
 
@@ -53,9 +63,10 @@ if ($method === 'PUT') {
     $campos = [];
     $params = [];
 
-    // Allow status update
+    // Allow status update — v2 has cancelada_paciente_tardio status too
     $statuses_validos = ['agendada', 'confirmada', 'realizada', 'falta',
-                         'cancelada_paciente', 'cancelada_clinica', 'pendente_aprovacao'];
+                         'cancelada_paciente', 'cancelada_paciente_tardio',
+                         'cancelada_clinica', 'pendente_aprovacao'];
     if (array_key_exists('status', $b)) {
         if (!in_array($b['status'], $statuses_validos, true)) {
             json_error('Status inválido.', 422);
@@ -64,8 +75,13 @@ if ($method === 'PUT') {
         $params[] = $b['status'];
 
         // Handle cancellation
-        if (in_array($b['status'], ['cancelada_paciente', 'cancelada_clinica'], true)) {
+        $status_cancelado = in_array($b['status'], ['cancelada_paciente', 'cancelada_paciente_tardio', 'cancelada_clinica'], true);
+        if ($status_cancelado) {
             $campos[] = 'cancelada_em = NOW()';
+            // v2: cancelada_por é ENUM, mapeia o status para o valor
+            $cancelada_por = str_starts_with($b['status'], 'cancelada_paciente') ? 'paciente' : 'clinica';
+            $campos[] = 'cancelada_por = ?';
+            $params[] = $cancelada_por;
             if (!empty($b['motivo_cancelamento'])) {
                 $campos[] = 'motivo_cancelamento = ?';
                 $params[] = $b['motivo_cancelamento'];
@@ -75,10 +91,18 @@ if ($method === 'PUT') {
 
     // Allow remarcar (change inicio/fim)
     if (!empty($b['inicio'])) {
-        // Need tipo for duration/interval
-        $stmtT = $pdo->prepare('SELECT duracao_min, intervalo_apos_min FROM tipos_atendimento WHERE id = ?');
-        $stmtT->execute([$ses['tipo_id']]);
-        $tipo = $stmtT->fetch();
+        // v2: duracao vem via contratos→ofertas→formatos→formato_etapas
+        $stmtT = $pdo->prepare(
+            'SELECT fe.duracao_min, fe.intervalo_apos_min
+             FROM sessoes s2
+             JOIN contratos co ON co.id = s2.contrato_id
+             JOIN ofertas of2  ON of2.id = co.oferta_id
+             JOIN formatos fm  ON fm.id  = of2.formato_id
+             JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = s2.etapa_ordem
+             WHERE s2.id = ?'
+        );
+        $stmtT->execute([$id]);
+        $tipo = $stmtT->fetch() ?: ['duracao_min' => 50, 'intervalo_apos_min' => 10];
 
         $novo_inicio = new DateTime($b['inicio']);
         $novo_fim    = clone $novo_inicio;
@@ -100,10 +124,15 @@ if ($method === 'PUT') {
             json_error('Conflito de horário: psicóloga já possui sessão neste período.', 409);
         }
 
+        $novo_ocupado_ate = clone $novo_fim;
+        $novo_ocupado_ate->modify('+' . (int)$tipo['intervalo_apos_min'] . ' minutes');
+
         $campos[] = 'inicio = ?';
         $params[] = $novo_inicio->format('Y-m-d H:i:s');
         $campos[] = 'fim = ?';
         $params[] = $novo_fim->format('Y-m-d H:i:s');
+        $campos[] = 'ocupado_ate = ?';
+        $params[] = $novo_ocupado_ate->format('Y-m-d H:i:s');
     }
 
     // numero_autorizacao
@@ -126,7 +155,7 @@ if ($method === 'PUT') {
 
     // Cancelamento: remove eventos do Google Calendar
     $status_novo = $b['status'] ?? null;
-    if (in_array($status_novo, ['cancelada_paciente', 'cancelada_clinica'], true)) {
+    if (in_array($status_novo, ['cancelada_paciente', 'cancelada_paciente_tardio', 'cancelada_clinica'], true)) {
         require_once __DIR__ . '/../../includes/google_calendar.php';
         require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
         try {

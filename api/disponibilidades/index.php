@@ -62,11 +62,13 @@ if ($method === 'POST') {
         ), 409);
     }
 
+    // v2: disponibilidades tem clinica_id
     $stmt = $pdo->prepare(
-        'INSERT INTO disponibilidades (psicologa_id, dia_semana, hora_inicio, hora_fim, modalidade, sala_id)
-         VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO disponibilidades (clinica_id, psicologa_id, dia_semana, hora_inicio, hora_fim, modalidade, sala_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
+        $clinica_id,
         $psi_id,
         (int)$b['dia_semana'],
         $b['hora_inicio'],

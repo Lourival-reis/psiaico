@@ -25,27 +25,27 @@ $psi = $stmt->fetch();
 if (!$psi) json_error('Psicóloga não encontrada.', 404);
 
 if ($method === 'GET') {
-    // Tipos vinculados
+    // v2: tipos vinculados via psicologa_servicos (servicos substitui tipos_atendimento)
     $stmt = $pdo->prepare(
-        'SELECT pt.tipo_id, t.nome, t.duracao_min, pt.valor_override
-         FROM psicologa_tipos pt
-         JOIN tipos_atendimento t ON t.id = pt.tipo_id
-         WHERE pt.psicologa_id = ?'
+        'SELECT ps2.servico_id AS tipo_id, s.nome, 0 AS duracao_min, NULL AS valor_override
+         FROM psicologa_servicos ps2
+         JOIN servicos s ON s.id = ps2.servico_id
+         WHERE ps2.psicologa_id = ?'
     );
     $stmt->execute([$id]);
     $psi['tipos'] = $stmt->fetchAll();
 
-    // Convênios vinculados
+    // v2: condições de acesso (substitui convênios vinculados)
     $stmt = $pdo->prepare(
-        'SELECT pc.convenio_id, c.nome, c.categoria, c.forma_cobranca
-         FROM psicologa_convenios pc
-         JOIN convenios c ON c.id = pc.convenio_id
+        'SELECT pc.condicao_id AS convenio_id, ca.nome, ca.tipo AS categoria, ca.forma_cobranca
+         FROM psicologa_condicoes pc
+         JOIN condicoes_acesso ca ON ca.id = pc.condicao_id
          WHERE pc.psicologa_id = ?'
     );
     $stmt->execute([$id]);
     $psi['convenios'] = $stmt->fetchAll();
 
-    // Abordagens vinculadas
+    // Abordagens vinculadas (mantido igual)
     $stmt = $pdo->prepare(
         'SELECT pa.abordagem_id, a.nome
          FROM psicologa_abordagens pa
@@ -55,15 +55,27 @@ if ($method === 'GET') {
     $stmt->execute([$id]);
     $psi['abordagens'] = $stmt->fetchAll();
 
-    // Disponibilidades
+    // Disponibilidades (mantido igual)
     $stmt = $pdo->prepare('SELECT * FROM disponibilidades WHERE psicologa_id = ?');
     $stmt->execute([$id]);
     $psi['disponibilidades'] = $stmt->fetchAll();
 
-    // Decodifica JSON do próprio registro (usa ?? para tolerar colunas ainda não migradas)
-    $psi['publicos']           = ($psi['publicos']           ?? null) ? json_decode($psi['publicos'],           true) : [];
-    $psi['generos_atendidos']  = ($psi['generos_atendidos']  ?? null) ? json_decode($psi['generos_atendidos'],  true) : [];
-    $psi['especialidades']     = ($psi['especialidades']     ?? null) ? json_decode($psi['especialidades'],     true) : [];
+    // v2: publicos via psicologa_publicos (não mais coluna JSON)
+    $stmt = $pdo->prepare(
+        'SELECT pp.publico_codigo AS codigo, p.nome
+         FROM psicologa_publicos pp
+         JOIN publicos p ON p.codigo = pp.publico_codigo
+         WHERE pp.psicologa_id = ?'
+    );
+    $stmt->execute([$id]);
+    $publicos_rows = $stmt->fetchAll();
+    $psi['publicos']          = array_column($publicos_rows, 'codigo');
+    // v2: especialidades e generos_atendidos foram removidas; retorna arrays vazios para compat
+    $psi['generos_atendidos'] = [];
+    $psi['especialidades']    = [];
+
+    // Mapeia telefone_e164 → telefone_whatsapp para compatibilidade com frontend
+    $psi['telefone_whatsapp'] = $psi['telefone_e164'] ?? null;
 
     json_ok($psi);
 }
@@ -76,76 +88,68 @@ if ($method === 'PUT') {
     // ── Dados básicos ──────────────────────────────────────
     $campos   = [];
     $params   = [];
+    // v2: telefone_whatsapp → telefone_e164; google_* colunas removidas (em integracoes_google)
     $basicos  = ['nome_exibicao','pronome_tratamento','crp','telefone_whatsapp','email',
                  'genero','atende_online','atende_presencial','percentual_repasse','ativo'];
-    $generos_validos = ['feminino', 'masculino', 'nao_binario'];
+    $generos_validos = ['feminino', 'masculino', 'nao_binario', 'outro'];
     foreach ($basicos as $c) {
         if (!array_key_exists($c, $b)) continue;
-        $campos[] = "$c = ?";
-        if (in_array($c, ['atende_online','atende_presencial','ativo'])) {
+        if ($c === 'telefone_whatsapp') {
+            // mapeia para coluna v2
+            $campos[] = 'telefone_e164 = ?';
+            $params[] = $b[$c];
+        } elseif (in_array($c, ['atende_online','atende_presencial','ativo'])) {
+            $campos[] = "$c = ?";
             $params[] = (int)(bool)$b[$c];
         } elseif ($c === 'genero') {
+            $campos[] = "$c = ?";
             $params[] = in_array($b[$c], $generos_validos) ? $b[$c] : null;
         } else {
+            $campos[] = "$c = ?";
             $params[] = $b[$c];
         }
     }
 
-    // Especialidades — JSON array de strings
-    if (array_key_exists('especialidades', $b)) {
-        $campos[] = 'especialidades = ?';
-        $esp_raw   = $b['especialidades'];
-        $params[] = (is_array($esp_raw) && count($esp_raw) > 0)
-            ? json_encode(array_values($esp_raw), JSON_UNESCAPED_UNICODE)
-            : null;
-    }
+    // v2: especialidades, publicos, generos_atendidos não são mais colunas JSON na tabela
+    // São gerenciados via psicologa_publicos (publicos) e psicologa_abordagens (especialidades)
+    // — aceitos do frontend mas não gravados diretamente
 
-    // Públicos atendidos — JSON array de strings
-    if (array_key_exists('publicos', $b)) {
-        $campos[] = 'publicos = ?';
-        $pub_raw   = $b['publicos'];
-        $params[] = (is_array($pub_raw) && count($pub_raw) > 0)
-            ? json_encode(array_values($pub_raw), JSON_UNESCAPED_UNICODE)
-            : null;
-    }
-
-    // Gêneros atendidos — JSON array de strings
-    if (array_key_exists('generos_atendidos', $b)) {
-        $campos[] = 'generos_atendidos = ?';
-        $ga_raw    = $b['generos_atendidos'];
-        $params[] = (is_array($ga_raw) && count($ga_raw) > 0)
-            ? json_encode(array_values($ga_raw), JSON_UNESCAPED_UNICODE)
-            : null;
-    }
     if ($campos) {
         $params[] = $id;
         $pdo->prepare('UPDATE psicologas SET ' . implode(', ', $campos) . ' WHERE id = ?')
             ->execute($params);
     }
 
-    // ── Tipos vinculados ───────────────────────────────────
+    // ── Serviços vinculados (v2: substitui psicologa_tipos) ──
     if (array_key_exists('tipos', $b)) {
-        $pdo->prepare('DELETE FROM psicologa_tipos WHERE psicologa_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM psicologa_servicos WHERE psicologa_id = ?')->execute([$id]);
         $ins = $pdo->prepare(
-            'INSERT INTO psicologa_tipos (psicologa_id, tipo_id, valor_override) VALUES (?, ?, ?)'
+            'INSERT INTO psicologa_servicos (psicologa_id, servico_id) VALUES (?, ?)'
         );
         foreach ((array)$b['tipos'] as $t) {
-            $ins->execute([
-                $id,
-                (int)$t['tipo_id'],
-                isset($t['valor_override']) && $t['valor_override'] !== '' ? (float)$t['valor_override'] : null,
-            ]);
+            $ins->execute([$id, (int)($t['tipo_id'] ?? $t)]);
         }
     }
 
-    // ── Convênios vinculados ───────────────────────────────
+    // ── Condições de acesso vinculadas (v2: substitui psicologa_convenios) ──
     if (array_key_exists('convenios', $b)) {
-        $pdo->prepare('DELETE FROM psicologa_convenios WHERE psicologa_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM psicologa_condicoes WHERE psicologa_id = ?')->execute([$id]);
         $ins = $pdo->prepare(
-            'INSERT INTO psicologa_convenios (psicologa_id, convenio_id) VALUES (?, ?)'
+            'INSERT INTO psicologa_condicoes (psicologa_id, condicao_id) VALUES (?, ?)'
         );
         foreach ((array)$b['convenios'] as $conv_id) {
             $ins->execute([$id, (int)$conv_id]);
+        }
+    }
+
+    // ── Públicos atendidos (v2: psicologa_publicos) ────────
+    if (array_key_exists('publicos', $b)) {
+        $pdo->prepare('DELETE FROM psicologa_publicos WHERE psicologa_id = ?')->execute([$id]);
+        $ins = $pdo->prepare(
+            'INSERT INTO psicologa_publicos (psicologa_id, publico_codigo) VALUES (?, ?)'
+        );
+        foreach ((array)$b['publicos'] as $cod) {
+            $ins->execute([$id, $cod]);
         }
     }
 
@@ -161,6 +165,9 @@ if ($method === 'PUT') {
     }
 
     $depois = $pdo->query("SELECT * FROM psicologas WHERE id = $id")->fetch();
+    if ($depois) {
+        $depois['telefone_whatsapp'] = $depois['telefone_e164'] ?? null;
+    }
     auditar((string)$payload['sub'], 'atualizar', 'psicologas', $id, $antes, $depois, $clinica_id);
     json_ok($depois);
 }

@@ -19,9 +19,13 @@ $clinica_id = clinica_id($payload);
 if (!$id) json_error('ID inválido.', 400);
 
 $stmt = $pdo->prepare(
-    'SELECT p.*, c.nome AS convenio_nome
+    'SELECT p.*,
+            (SELECT ca.nome FROM paciente_condicoes pc2
+             JOIN condicoes_acesso ca ON ca.id = pc2.condicao_id
+             WHERE pc2.paciente_id = p.id AND pc2.principal = 1 AND pc2.ativo = 1 LIMIT 1) AS convenio_nome,
+            (SELECT pc3.condicao_id FROM paciente_condicoes pc3
+             WHERE pc3.paciente_id = p.id AND pc3.principal = 1 AND pc3.ativo = 1 LIMIT 1) AS convenio_id
      FROM pacientes p
-     LEFT JOIN convenios c ON c.id = p.convenio_id
      WHERE p.id = ? AND p.clinica_id = ?'
 );
 $stmt->execute([$id, $clinica_id]);
@@ -31,10 +35,11 @@ if (!$pac) json_error('Paciente não encontrado.', 404);
 if ($method === 'GET') {
     $result = paciente_para_painel($pac, $perfil);
 
+    // Condições de acesso do paciente (substitui paciente_convenios)
     $stmtC = $pdo->prepare(
-        'SELECT pc.*, c.nome AS convenio_nome
-         FROM paciente_convenios pc
-         JOIN convenios c ON c.id = pc.convenio_id
+        'SELECT pc.*, ca.nome AS convenio_nome
+         FROM paciente_condicoes pc
+         JOIN condicoes_acesso ca ON ca.id = pc.condicao_id
          WHERE pc.paciente_id = ?'
     );
     $stmtC->execute([$id]);
@@ -53,26 +58,42 @@ if ($method === 'PUT') {
     // Campos sensíveis só para admin/financeiro
     $pode_editar_registro = in_array($perfil, ['admin', 'financeiro'], true);
 
+    // Mapeamento frontend → banco v2
+    // telefone_whatsapp  → telefone_e164
+    // cod_pais           → removido (embutido em telefone_e164)
+    // psicologa_id       → psicologa_referencia_id
+    // convenio_id        → removido (gerenciado via paciente_condicoes)
+    // elegivel_social    → removido
+    // responsavel_telefone → responsavel_telefone_e164
+    // genero_pronomes    → pronomes (campo pronomes)
     $permitidos_todos = [
-        'nome_social', 'apelido', 'cod_pais', 'telefone_whatsapp', 'email',
-        'data_nascimento', 'genero', 'psicologa_id', 'convenio_id',
+        'nome_social', 'apelido', 'telefone_whatsapp', 'email',
+        'data_nascimento', 'pronomes', 'psicologa_id',
         'responsavel_nome', 'responsavel_telefone',
-        'elegivel_social', 'ativo', 'cidade', 'uf'
+        'ativo', 'cidade', 'uf'
     ];
     $permitidos_admin = ['nome_registro', 'cpf'];
 
+    // Campos ignorados por remoção no v2 (aceitos do frontend para não quebrar, mas descartados)
+    $ignorados = ['cod_pais', 'convenio_id', 'elegivel_social', 'genero_pronomes'];
+
     foreach ($permitidos_todos as $c) {
         if (array_key_exists($c, $b)) {
-            $campos[] = "$c = ?";
-            if (in_array($c, ['elegivel_social', 'ativo'])) {
-                $params[] = (int)(bool)$b[$c];
-            } elseif (in_array($c, ['psicologa_id', 'convenio_id'])) {
-                $params[] = !empty($b[$c]) ? (int)$b[$c] : null;
-            } elseif ($c === 'telefone_whatsapp') {
+            // Mapeia campo frontend para coluna v2
+            if ($c === 'telefone_whatsapp') {
+                $campos[] = 'telefone_e164 = ?';
                 $params[] = $b[$c] === '' ? null : preg_replace('/\D/', '', $b[$c]);
-            } elseif ($c === 'cod_pais') {
-                $params[] = $b[$c] === '' ? '55' : preg_replace('/\D/', '', $b[$c]);
+            } elseif ($c === 'psicologa_id') {
+                $campos[] = 'psicologa_referencia_id = ?';
+                $params[] = !empty($b[$c]) ? (int)$b[$c] : null;
+            } elseif ($c === 'responsavel_telefone') {
+                $campos[] = 'responsavel_telefone_e164 = ?';
+                $params[] = $b[$c] === '' ? null : preg_replace('/\D/', '', $b[$c]);
+            } elseif ($c === 'ativo') {
+                $campos[] = 'ativo = ?';
+                $params[] = (int)(bool)$b[$c];
             } else {
+                $campos[] = "$c = ?";
                 $params[] = $b[$c] === '' ? null : $b[$c];
             }
         }
@@ -80,7 +101,9 @@ if ($method === 'PUT') {
     if ($pode_editar_registro) {
         foreach ($permitidos_admin as $c) {
             if (array_key_exists($c, $b)) {
-                $campos[] = "$c = ?";
+                // cpf → cpf_crypt no v2
+                $col = ($c === 'cpf') ? 'cpf_crypt' : $c;
+                $campos[] = "$col = ?";
                 $params[] = $b[$c] === '' ? null : $b[$c];
             }
         }

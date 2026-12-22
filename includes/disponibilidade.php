@@ -31,8 +31,17 @@ function buscar_horarios(
 ): array {
     $pdo = db();
 
-    // Obter duração do tipo
-    $tipo = $pdo->prepare('SELECT duracao_min, intervalo_apos_min FROM tipos_atendimento WHERE id = ? AND ativo = 1');
+    // v2: duracao_min vem de formato_etapas via servicos→ofertas→formatos
+    // tipo_id aqui é servico_id no v2
+    $tipo = $pdo->prepare(
+        'SELECT fe.duracao_min, fe.intervalo_apos_min
+         FROM servicos sv
+         JOIN ofertas of2 ON of2.servico_id = sv.id AND of2.ativo = 1
+         JOIN formatos fm ON fm.id = of2.formato_id
+         JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+         WHERE sv.id = ? AND sv.ativo = 1
+         LIMIT 1'
+    );
     $tipo->execute([$tipo_id]);
     $tipo = $tipo->fetch();
     if (!$tipo) return [];
@@ -41,13 +50,15 @@ function buscar_horarios(
     $intervalo_min = (int)$tipo['intervalo_apos_min'];
     $slot_min      = (int)_config('passo_slots_min', 10);
 
-    // Filtro de convênio: psicóloga deve atender o convênio e o tipo deve estar na tabela
+    // v2: Filtro de condição de acesso (substitui convênio)
+    // psicologa_convenios → psicologa_condicoes; convenio_valores → ofertas
     if ($convenio_id !== null) {
-        $pc = $pdo->prepare('SELECT 1 FROM psicologa_convenios WHERE psicologa_id = ? AND convenio_id = ?');
+        $pc = $pdo->prepare('SELECT 1 FROM psicologa_condicoes WHERE psicologa_id = ? AND condicao_id = ?');
         $pc->execute([$psicologa_id, $convenio_id]);
         if (!$pc->fetch()) return [];
 
-        $cv = $pdo->prepare('SELECT 1 FROM convenio_valores WHERE convenio_id = ? AND tipo_id = ?');
+        // Verifica que existe oferta para esta condição + serviço (tipo_id agora é servico_id)
+        $cv = $pdo->prepare('SELECT 1 FROM ofertas WHERE condicao_id = ? AND servico_id = ? AND ativo = 1');
         $cv->execute([$convenio_id, $tipo_id]);
         if (!$cv->fetch()) return [];
     }
@@ -171,9 +182,10 @@ function verificar_conflito_sessao(
     $fim_com_intervalo = clone $fim;
     $fim_com_intervalo->modify("+{$intervalo_min} minutes");
 
+    // v2: inclui cancelada_paciente_tardio e expirada nos status ignorados
     $sql = "SELECT COUNT(*) FROM sessoes
             WHERE psicologa_id = :psi
-              AND status NOT IN ('cancelada_paciente','cancelada_clinica')
+              AND status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada')
               AND inicio < :fim_intervalo
               AND fim > :inicio";
     $params = [
@@ -203,11 +215,12 @@ function _buscar_bloqueios(PDO $pdo, int $psicologa_id, string $di, string $df):
 }
 
 function _buscar_sessoes_ocupadas(PDO $pdo, int $psicologa_id, string $di, string $df, int $intervalo): array {
+    // v2: usa ocupado_ate se disponível (armazena fim + intervalo), senão calcula
     $stmt = $pdo->prepare(
-        "SELECT inicio, DATE_ADD(fim, INTERVAL ? MINUTE) AS fim
+        "SELECT inicio, COALESCE(ocupado_ate, DATE_ADD(fim, INTERVAL ? MINUTE)) AS fim
          FROM sessoes
          WHERE psicologa_id = ?
-           AND status NOT IN ('cancelada_paciente','cancelada_clinica')
+           AND status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada')
            AND inicio < ?
            AND fim > ?"
     );
@@ -242,11 +255,11 @@ function _sala_livre(PDO $pdo, array $salas, DateTime $inicio, DateTime $fim, in
         $stmt->execute([$sala_id, $fim_com_intervalo->format('Y-m-d H:i:s'), $inicio->format('Y-m-d H:i:s')]);
         if ((int)$stmt->fetchColumn() > 0) continue;
 
-        // Verificar sessão na sala
+        // Verificar sessão na sala — v2: inclui status cancelados adicionais
         $stmt = $pdo->prepare(
             "SELECT COUNT(*) FROM sessoes
              WHERE sala_id = ?
-               AND status NOT IN ('cancelada_paciente','cancelada_clinica')
+               AND status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada')
                AND inicio < ?
                AND fim > ?"
         );

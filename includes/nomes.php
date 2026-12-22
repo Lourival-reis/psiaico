@@ -79,9 +79,9 @@ function paciente_para_agente(array $paciente): array {
     return [
         'paciente_id'       => $paciente['id'],
         'nome_tratamento'   => nome_tratamento($paciente),
-        'telefone_whatsapp' => $paciente['telefone_whatsapp'],
-        'psicologa_id'      => $paciente['psicologa_id'],
-        'elegivel_social'   => (bool) $paciente['elegivel_social'],
+        'telefone_whatsapp' => $paciente['telefone_e164'] ?? ($paciente['telefone_whatsapp'] ?? ''),
+        'psicologa_id'      => $paciente['psicologa_referencia_id'] ?? ($paciente['psicologa_id'] ?? null),
+        'elegivel_social'   => false,
     ];
 }
 
@@ -89,26 +89,37 @@ function paciente_para_agente(array $paciente): array {
  * Prepara o array para exibição no painel (recepção, psicólogas).
  * Oculta nome_registro quando nome_social existe (exibição usa nome_exibicao).
  * nome_registro visível apenas para perfis admin e financeiro.
+ * Compatível com schema v2 (telefone_e164, psicologa_referencia_id, pronomes).
  */
 function paciente_para_painel(array $paciente, string $perfil): array {
     $exibe_registro = in_array($perfil, ['admin', 'financeiro'], true);
+
+    // Suporte a v1 e v2: telefone pode estar em telefone_e164 ou telefone_whatsapp
+    $telefone = $paciente['telefone_e164'] ?? ($paciente['telefone_whatsapp'] ?? '');
+
+    // psicologa_id: v2 usa psicologa_referencia_id
+    $psicologa_id = $paciente['psicologa_referencia_id'] ?? ($paciente['psicologa_id'] ?? null);
+
+    // responsavel_telefone: v2 usa responsavel_telefone_e164
+    $resp_tel = $paciente['responsavel_telefone_e164'] ?? ($paciente['responsavel_telefone'] ?? null);
+
     $result = [
         'id'                   => $paciente['id'],
         'nome_exibicao'        => nome_exibicao($paciente),
         'nome_tratamento'      => nome_tratamento($paciente),
         'apelido'              => $paciente['apelido'],
-        'cod_pais'             => $paciente['cod_pais'] ?? '55',
-        'telefone_whatsapp'    => $paciente['telefone_whatsapp'],
+        'cod_pais'             => '55',
+        'telefone_whatsapp'    => $telefone,
         'email'                => $paciente['email'],
         'data_nascimento'      => $paciente['data_nascimento'],
         'cidade'               => $paciente['cidade'],
         'uf'                   => $paciente['uf'],
-        'psicologa_id'         => $paciente['psicologa_id'],
+        'psicologa_id'         => $psicologa_id,
         'convenio_id'          => $paciente['convenio_id'] ?? null,
         'convenio_nome'        => $paciente['convenio_nome'] ?? null,
         'responsavel_nome'     => $paciente['responsavel_nome'],
-        'responsavel_telefone' => $paciente['responsavel_telefone'],
-        'elegivel_social'      => (bool) $paciente['elegivel_social'],
+        'responsavel_telefone' => $resp_tel,
+        'elegivel_social'      => false,
         'ativo'                => (bool) $paciente['ativo'],
         'criado_em'            => $paciente['criado_em'],
         'foto_path'            => $paciente['foto_path'] ?? null,
@@ -117,7 +128,8 @@ function paciente_para_painel(array $paciente, string $perfil): array {
     if ($exibe_registro) {
         $result['nome_registro'] = $paciente['nome_registro'];
         $result['nome_social']   = $paciente['nome_social'];
-        $result['cpf']           = $paciente['cpf'] ?? null;
+        $result['cpf']           = $paciente['cpf_crypt'] ?? ($paciente['cpf'] ?? null);
+        $result['pronomes']      = $paciente['pronomes'] ?? null;
     }
 
     return $result;

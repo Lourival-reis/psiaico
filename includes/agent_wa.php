@@ -627,9 +627,10 @@ function _wa_executar_ferramenta(
 // ── Implementações das ferramentas ────────────────────────────────────────────
 
 function _ft_buscar_convenios(int $clinica_id, PDO $pdo): array {
+    // v2: convenios → condicoes_acesso; categoria → tipo
     $stmt = $pdo->prepare(
-        "SELECT id, nome, apelidos, categoria, codigo_link, instrucoes_agente
-         FROM convenios
+        "SELECT id, nome, apelidos, tipo AS categoria, codigo_link, instrucoes_agente
+         FROM condicoes_acesso
          WHERE clinica_id = ? AND ativo = 1
          ORDER BY nome"
     );
@@ -655,14 +656,15 @@ function _ft_vincular_convenio(int $paciente_id, int $convenio_id, ?string $nume
     }
 
     try {
+        // v2: paciente_convenios → paciente_condicoes; convenio_id → condicao_id
         $pdo->prepare(
-            "INSERT INTO paciente_convenios (paciente_id, convenio_id, numero_carteira)
-             VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE numero_carteira = VALUES(numero_carteira)"
+            "INSERT INTO paciente_condicoes (paciente_id, condicao_id, numero_carteirinha, principal, ativo)
+             VALUES (?, ?, ?, 1, 1)
+             ON DUPLICATE KEY UPDATE numero_carteirinha = VALUES(numero_carteirinha)"
         )->execute([$paciente_id, $convenio_id, $numero_carteira]);
 
-        // Busca o nome do convênio para confirmar
-        $stmt = $pdo->prepare('SELECT nome FROM convenios WHERE id = ?');
+        // Busca o nome da condição de acesso para confirmar
+        $stmt = $pdo->prepare('SELECT nome FROM condicoes_acesso WHERE id = ?');
         $stmt->execute([$convenio_id]);
         $conv = $stmt->fetch();
 
@@ -678,42 +680,46 @@ function _ft_vincular_convenio(int $paciente_id, int $convenio_id, ?string $nume
 }
 
 function _ft_buscar_profissionais(int $clinica_id, PDO $pdo, ?string $publico = null, ?string $genero_paciente = null): array {
-    $where  = ['clinica_id = ?', 'ativo = 1'];
+    // v2: publicos via psicologa_publicos; generos_atendidos removido
+    $where  = ['ps.clinica_id = ?', 'ps.ativo = 1'];
     $params = [$clinica_id];
 
-    // Filtra profissionais que atendem o público informado
+    // Filtra profissionais que atendem o público informado (via psicologa_publicos)
     if ($publico) {
-        $where[]  = "JSON_CONTAINS(publicos, ?)";
-        $params[] = json_encode($publico);
+        $where[]  = "EXISTS (SELECT 1 FROM psicologa_publicos pp WHERE pp.psicologa_id = ps.id AND pp.publico_codigo = ?)";
+        $params[] = $publico;
     }
 
-    // Filtra profissionais que atendem o gênero do paciente (ou que atendem 'todos')
-    if ($genero_paciente) {
-        $where[]  = "(JSON_CONTAINS(generos_atendidos, ?) OR JSON_CONTAINS(generos_atendidos, '\"todos\"'))";
-        $params[] = json_encode($genero_paciente);
-    }
+    // v2: generos_atendidos foi removido — sem filtro de gênero por enquanto
+    // (pode ser reimplementado via atributo em abordagens ou campo futuro)
 
-    $sql  = 'SELECT id, nome_exibicao, pronome_tratamento, crp, especialidades, genero,
-                    atende_presencial, atende_online, publicos, generos_atendidos
-             FROM psicologas
+    $sql  = 'SELECT ps.id, ps.nome_exibicao, ps.pronome_tratamento, ps.crp, ps.genero,
+                    ps.atende_presencial, ps.atende_online
+             FROM psicologas ps
              WHERE ' . implode(' AND ', $where) . '
-             ORDER BY nome_exibicao';
+             ORDER BY ps.nome_exibicao';
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
+    $rows = $stmt->fetchAll();
 
     $lista = [];
-    foreach ($stmt->fetchAll() as $r) {
+    foreach ($rows as $r) {
+        // Busca públicos via psicologa_publicos
+        $stmtPub = $pdo->prepare('SELECT publico_codigo FROM psicologa_publicos WHERE psicologa_id = ?');
+        $stmtPub->execute([$r['id']]);
+        $publicos_psi = array_column($stmtPub->fetchAll(), 'publico_codigo');
+
         $lista[] = [
             'id'                => (int)$r['id'],
             'nome'              => ($r['pronome_tratamento'] ? $r['pronome_tratamento'] . ' ' : '') . $r['nome_exibicao'],
             'crp'               => $r['crp'],
             'genero'            => $r['genero'],
-            'especialidades'    => $r['especialidades']    ? json_decode($r['especialidades'],    true) : [],
+            'especialidades'    => [], // v2: via abordagens
             'presencial'        => (bool)$r['atende_presencial'],
             'online'            => (bool)$r['atende_online'],
-            'publicos'          => $r['publicos']           ? json_decode($r['publicos'],           true) : [],
-            'generos_atendidos' => $r['generos_atendidos']  ? json_decode($r['generos_atendidos'],  true) : [],
+            'publicos'          => $publicos_psi,
+            'generos_atendidos' => [], // v2: removido
         ];
     }
 
@@ -725,11 +731,18 @@ function _ft_buscar_profissionais(int $clinica_id, PDO $pdo, ?string $publico = 
 }
 
 function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
+    // v2: tipos_atendimento → servicos; duracao via formato_etapas; valor via ofertas
     $stmt = $pdo->prepare(
-        'SELECT id, nome, duracao_min, valor_padrao
-         FROM tipos_atendimento
-         WHERE clinica_id = ? AND ativo = 1
-         ORDER BY nome'
+        'SELECT sv.id, sv.nome,
+                COALESCE(MIN(fe.duracao_min), 50) AS duracao_min,
+                COALESCE(MIN(of2.valor_paciente), 0) AS valor_padrao
+         FROM servicos sv
+         LEFT JOIN ofertas of2 ON of2.servico_id = sv.id AND of2.clinica_id = sv.clinica_id AND of2.ativo = 1
+         LEFT JOIN formatos fm ON fm.id = of2.formato_id
+         LEFT JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+         WHERE sv.clinica_id = ? AND sv.ativo = 1
+         GROUP BY sv.id, sv.nome
+         ORDER BY sv.nome'
     );
     $stmt->execute([$clinica_id]);
 
@@ -777,7 +790,8 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
         $disp->execute([$psicologa_id]);
         $total_disp = (int)$disp->fetchColumn();
 
-        $tipo = $pdo->prepare('SELECT id, duracao_min FROM tipos_atendimento WHERE id = ? AND ativo = 1');
+        // v2: tipos_atendimento → servicos (tipo_id = servico_id)
+        $tipo = $pdo->prepare('SELECT id FROM servicos WHERE id = ? AND ativo = 1');
         $tipo->execute([$tipo_id]);
         $tipo_row = $tipo->fetch();
 
@@ -892,29 +906,60 @@ function _ft_buscar_paciente(string $telefone, int $clinica_id, PDO $pdo): array
 
     _wa_log_agent('buscar_paciente', ['variacoes' => $variacoes]);
 
-    // Expressão MySQL compatível com 5.7 — strip de formatação sem REGEXP_REPLACE
-    $strip = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.telefone_whatsapp,' ',''),'-',''),'(',''),')',''),'+','')";
-
+    // v2: telefone_whatsapp → telefone_e164 (armazenado em E.164 sem '+')
+    // Busca direta por telefone_e164 nas variações conhecidas do número
     $pac = false;
     try {
         $ph   = implode(',', array_fill(0, count($variacoes), '?'));
         $stmt = $pdo->prepare(
             "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
-                    p.convenio_id,
-                    ps.id AS psicologa_id, CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome,
-                    c.nome AS convenio_nome
+                    p.psicologa_referencia_id AS psicologa_id,
+                    CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome,
+                    (SELECT pc2.condicao_id FROM paciente_condicoes pc2
+                     WHERE pc2.paciente_id = p.id AND pc2.principal = 1 AND pc2.ativo = 1 LIMIT 1) AS convenio_id,
+                    (SELECT ca.nome FROM paciente_condicoes pc3
+                     JOIN condicoes_acesso ca ON ca.id = pc3.condicao_id
+                     WHERE pc3.paciente_id = p.id AND pc3.principal = 1 AND pc3.ativo = 1 LIMIT 1) AS convenio_nome
              FROM pacientes p
-             LEFT JOIN psicologas ps ON ps.id = p.psicologa_id AND ps.ativo = 1
-             LEFT JOIN convenios c   ON c.id  = p.convenio_id
+             LEFT JOIN psicologas ps ON ps.id = p.psicologa_referencia_id AND ps.ativo = 1
              WHERE p.clinica_id = ? AND p.ativo = 1
-               AND {$strip} IN ({$ph})
+               AND p.telefone_e164 IN ({$ph})
              LIMIT 1"
         );
         $stmt->execute(array_merge([$clinica_id], $variacoes));
         $pac = $stmt->fetch();
     } catch (Throwable $e) {
-        _wa_log_agent('buscar_paciente erro', ['erro' => $e->getMessage()]);
+        _wa_log_agent('buscar_paciente erro v2', ['erro' => $e->getMessage()]);
     }
+
+    // Fallback: se não encontrou com telefone_e164, tenta strip de formatação
+    // (para registros migrados que possam ter formatos variados)
+    if (!$pac) {
+        try {
+            $strip = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(p.telefone_e164,' ',''),'-',''),'(',''),')',''),'+','')";
+            $ph2   = implode(',', array_fill(0, count($variacoes), '?'));
+            $stmt2 = $pdo->prepare(
+                "SELECT p.id, p.nome_registro, p.nome_social, p.genero,
+                        p.psicologa_referencia_id AS psicologa_id,
+                        CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS psicologa_nome,
+                        (SELECT pc2.condicao_id FROM paciente_condicoes pc2
+                         WHERE pc2.paciente_id = p.id AND pc2.principal = 1 AND pc2.ativo = 1 LIMIT 1) AS convenio_id,
+                        (SELECT ca.nome FROM paciente_condicoes pc3
+                         JOIN condicoes_acesso ca ON ca.id = pc3.condicao_id
+                         WHERE pc3.paciente_id = p.id AND pc3.principal = 1 AND pc3.ativo = 1 LIMIT 1) AS convenio_nome
+                 FROM pacientes p
+                 LEFT JOIN psicologas ps ON ps.id = p.psicologa_referencia_id AND ps.ativo = 1
+                 WHERE p.clinica_id = ? AND p.ativo = 1
+                   AND {$strip} IN ({$ph2})
+                 LIMIT 1"
+            );
+            $stmt2->execute(array_merge([$clinica_id], $variacoes));
+            $pac = $stmt2->fetch();
+        } catch (Throwable $e2) {
+            _wa_log_agent('buscar_paciente fallback erro', ['erro' => $e2->getMessage()]);
+        }
+    }
+
     _wa_log_agent('buscar_paciente resultado', ['encontrado' => (bool)$pac, 'id' => $pac['id'] ?? null, 'psicologa_id' => $pac['psicologa_id'] ?? null]);
 
     if (!$pac) {
@@ -968,22 +1013,15 @@ function _ft_registrar_paciente(
         $cod_pais     = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
         $ddd_padrao   = $cfg_fone['fone_ddd_padrao'] ?: '';
         $tel_limpo    = _wa_normalizar_fone($telefone, $cod_pais, $ddd_padrao);
+        // v2: armazena em E.164 com código do país (ex: 5531999582423)
+        $tel_e164     = $cod_pais . $tel_limpo;
 
-        // Tenta com cod_pais; se coluna não existir ainda, usa fallback sem ela
-        try {
-            $pdo->prepare(
-                'INSERT INTO pacientes
-                    (clinica_id, nome_registro, cod_pais, telefone_whatsapp, email, consentimento_lgpd_em)
-                 VALUES (?, ?, ?, ?, ?, NOW())'
-            )->execute([$clinica_id, trim($nome), $cod_pais, $tel_limpo, $email ?: null]);
-        } catch (Throwable $e) {
-            _wa_log_agent('registrar_paciente fallback (sem cod_pais)', ['erro' => $e->getMessage()]);
-            $pdo->prepare(
-                'INSERT INTO pacientes
-                    (clinica_id, nome_registro, telefone_whatsapp, email, consentimento_lgpd_em)
-                 VALUES (?, ?, ?, ?, NOW())'
-            )->execute([$clinica_id, trim($nome), $tel_limpo, $email ?: null]);
-        }
+        // v2: telefone_whatsapp → telefone_e164; cod_pais removido
+        $pdo->prepare(
+            'INSERT INTO pacientes
+                (clinica_id, nome_registro, telefone_e164, email, consentimento_lgpd_em)
+             VALUES (?, ?, ?, ?, NOW())'
+        )->execute([$clinica_id, trim($nome), $tel_e164, $email ?: null]);
         $id = (int)$pdo->lastInsertId();
 
         return [
@@ -1014,57 +1052,117 @@ function _ft_criar_agendamento(
         return ['erro' => 'Dados incompletos para o agendamento'];
     }
 
-    $stmtT = $pdo->prepare('SELECT * FROM tipos_atendimento WHERE id = ? AND ativo = 1');
-    $stmtT->execute([$tipo_id]);
-    $tipo = $stmtT->fetch();
-    if (!$tipo) return ['erro' => 'Tipo de atendimento não encontrado'];
+    // v2: tipo_id = servico_id; busca duração via servicos→ofertas→formatos
+    $stmtSv = $pdo->prepare(
+        'SELECT sv.nome AS servico_nome, fe.duracao_min, fe.intervalo_apos_min, of2.id AS oferta_id,
+                of2.valor_paciente, of2.valor_terceiro
+         FROM servicos sv
+         JOIN ofertas of2 ON of2.servico_id = sv.id AND of2.ativo = 1
+         LEFT JOIN condicoes_acesso ca ON ca.id = of2.condicao_id
+         JOIN formatos fm ON fm.id = of2.formato_id
+         JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+         WHERE sv.id = ? AND sv.ativo = 1
+           AND (of2.condicao_id = ? OR ca.tipo = ?)
+         ORDER BY (of2.condicao_id = ?) DESC
+         LIMIT 1'
+    );
+    $stmtSv->execute([$tipo_id, $convenio_id ?? 0, 'particular', $convenio_id ?? 0]);
+    $tipo_row = $stmtSv->fetch();
+
+    if (!$tipo_row) {
+        // Fallback: qualquer oferta ativa para o serviço
+        $stmtSv2 = $pdo->prepare(
+            'SELECT sv.nome AS servico_nome, fe.duracao_min, fe.intervalo_apos_min, of2.id AS oferta_id,
+                    of2.valor_paciente, of2.valor_terceiro
+             FROM servicos sv
+             JOIN ofertas of2 ON of2.servico_id = sv.id AND of2.ativo = 1
+             JOIN formatos fm ON fm.id = of2.formato_id
+             JOIN formato_etapas fe ON fe.formato_id = fm.id AND fe.ordem = 1
+             WHERE sv.id = ? AND sv.ativo = 1
+             LIMIT 1'
+        );
+        $stmtSv2->execute([$tipo_id]);
+        $tipo_row = $stmtSv2->fetch();
+    }
+
+    if (!$tipo_row) return ['erro' => 'Serviço não encontrado'];
 
     $inicio_dt = new DateTime($inicio);
     $fim_dt    = clone $inicio_dt;
-    $fim_dt->modify('+' . (int)$tipo['duracao_min'] . ' minutes');
+    $fim_dt->modify('+' . (int)$tipo_row['duracao_min'] . ' minutes');
+    $ocupado_ate = clone $fim_dt;
+    $ocupado_ate->modify('+' . (int)$tipo_row['intervalo_apos_min'] . ' minutes');
 
-    if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, (int)$tipo['intervalo_apos_min'])) {
+    if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, (int)$tipo_row['intervalo_apos_min'])) {
         return ['erro' => 'Horário não está mais disponível. Por favor, escolha outro.'];
     }
 
     try {
         $vs = resolver_valor($tipo_id, $psicologa_id, $convenio_id);
     } catch (Throwable $e) {
-        $vs = (object)['valor_paciente' => $tipo['valor_padrao'], 'valor_convenio' => 0];
+        $vs = (object)['valor_paciente' => $tipo_row['valor_paciente'] ?? 0, 'valor_terceiro' => 0];
     }
 
-    $status = $tipo['exige_confirmacao_humana'] ? 'pendente_aprovacao' : 'agendada';
+    $status = 'agendada';
+
+    // v2: sessoes requer contrato_id — cria contrato avulso automaticamente
+    $pdo->prepare(
+        'INSERT INTO contratos
+            (clinica_id, paciente_id, psicologa_id, oferta_id, tipo, modalidade, data_inicio, status, origem)
+         VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?, ?)'
+    )->execute([
+        // Busca clinica_id via psicóloga
+        (function() use ($pdo, $psicologa_id) {
+            $r = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
+            $r->execute([$psicologa_id]);
+            return (int)$r->fetchColumn();
+        })(),
+        $paciente_id,
+        $psicologa_id,
+        (int)$tipo_row['oferta_id'],
+        'avulso',
+        $modalidade,
+        'ativo',
+        'agente',
+    ]);
+    $contrato_id = (int)$pdo->lastInsertId();
 
     try {
         $pdo->prepare(
             'INSERT INTO sessoes
-                (paciente_id, psicologa_id, tipo_id, modalidade, inicio, fim,
-                 status, convenio_id, valor_paciente, valor_convenio, origem, criado_por)
+                (clinica_id, contrato_id, paciente_id, psicologa_id, modalidade,
+                 inicio, fim, ocupado_ate, status, valor_paciente, valor_terceiro, origem)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
+            (function() use ($pdo, $psicologa_id) {
+                $r = $pdo->prepare('SELECT clinica_id FROM psicologas WHERE id = ?');
+                $r->execute([$psicologa_id]);
+                return (int)$r->fetchColumn();
+            })(),
+            $contrato_id,
             $paciente_id,
             $psicologa_id,
-            $tipo_id,
             $modalidade,
             $inicio_dt->format('Y-m-d H:i:s'),
             $fim_dt->format('Y-m-d H:i:s'),
+            $ocupado_ate->format('Y-m-d H:i:s'),
             $status,
-            $convenio_id,
             $vs->valor_paciente ?? 0,
-            $vs->valor_convenio ?? 0,
-            'whatsapp',
-            'agente_whatsapp',
+            $vs->valor_terceiro  ?? 0,
+            'agente',
         ]);
         $sessao_id = (int)$pdo->lastInsertId();
 
-        // Lê do banco o que foi realmente gravado — confirma tipo e profissional salvos
+        // Lê do banco o que foi realmente gravado — confirma serviço e profissional salvos
         $stmtSes = $pdo->prepare(
             'SELECT s.inicio, s.fim, s.modalidade, s.status,
-                    t.nome AS tipo_nome,
+                    sv.nome AS tipo_nome,
                     CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, " "), ""), ps.nome_exibicao) AS psicologa_nome
              FROM sessoes s
-             JOIN tipos_atendimento t ON t.id = s.tipo_id
-             JOIN psicologas ps       ON ps.id = s.psicologa_id
+             JOIN contratos co ON co.id = s.contrato_id
+             JOIN ofertas of2  ON of2.id = co.oferta_id
+             JOIN servicos sv  ON sv.id  = of2.servico_id
+             JOIN psicologas ps ON ps.id = s.psicologa_id
              WHERE s.id = ?'
         );
         $stmtSes->execute([$sessao_id]);
@@ -1133,15 +1231,19 @@ function _ft_buscar_sessoes(int $paciente_id, int $clinica_id, PDO $pdo): array 
 
     _wa_log_agent('buscar_sessoes', ['paciente_id' => $paciente_id, 'clinica_id' => $clinica_id, 'agora' => $agora]);
 
+    // v2: tipo vem via contratos→ofertas→servicos
     $stmt = $pdo->prepare(
         "SELECT s.id, s.inicio, s.status, s.modalidade,
-                CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional, t.nome AS tipo
+                CONCAT(COALESCE(CONCAT(ps.pronome_tratamento, ' '), ''), ps.nome_exibicao) AS profissional,
+                sv.nome AS tipo
          FROM sessoes s
-         JOIN psicologas ps         ON ps.id = s.psicologa_id AND ps.clinica_id = ?
-         JOIN tipos_atendimento t   ON t.id  = s.tipo_id
+         JOIN psicologas ps  ON ps.id = s.psicologa_id AND ps.clinica_id = ?
+         JOIN contratos co   ON co.id = s.contrato_id
+         JOIN ofertas of2    ON of2.id = co.oferta_id
+         JOIN servicos sv    ON sv.id  = of2.servico_id
          WHERE s.paciente_id = ?
            AND s.inicio >= ?
-           AND s.status NOT IN ('cancelada_paciente','cancelada_clinica')
+           AND s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada')
          ORDER BY s.inicio
          LIMIT 5"
     );
@@ -1203,7 +1305,7 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
         return ['erro' => 'Sessão não encontrada.'];
     }
 
-    if (in_array($sessao['status'], ['cancelada_paciente', 'cancelada_clinica', 'realizada'])) {
+    if (in_array($sessao['status'], ['cancelada_paciente', 'cancelada_paciente_tardio', 'cancelada_clinica', 'realizada', 'expirada'])) {
         return ['erro' => 'Esta sessão não pode ser cancelada.'];
     }
 
@@ -1219,9 +1321,11 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
         }
     }
 
+    // v2: cancelada_por é ENUM('paciente','psicologa','clinica','sistema')
     $pdo->prepare(
         "UPDATE sessoes
-         SET status = 'cancelada_paciente', motivo_cancelamento = ?, cancelada_em = NOW()
+         SET status = 'cancelada_paciente', cancelada_por = 'paciente',
+             motivo_cancelamento = ?, cancelada_em = NOW()
          WHERE id = ?"
     )->execute([$motivo, $sessao_id]);
 
