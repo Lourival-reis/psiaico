@@ -330,6 +330,15 @@ function fmtDia(d) {
   return d.toLocaleDateString('pt-BR', { weekday:'short', day:'2-digit', month:'2-digit' });
 }
 
+// Formata número E.164 (sem +55) para (XX) XXXXX-XXXX ou (XX) XXXX-XXXX
+function fmtTelefone(n) {
+  if (!n) return '';
+  const d = String(n).replace(/\D/g, '');
+  if (d.length === 11) return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`;
+  return d;
+}
+
 function atualizarLabelSemana() {
   const seg = getSegunda(semanaOffset);
   const sex = new Date(seg); sex.setDate(sex.getDate() + 5);
@@ -844,7 +853,7 @@ document.getElementById('ag-pac-search').addEventListener('input', (e) => {
     if (!r.data.length) { div.style.display = 'none'; return; }
     div.innerHTML = r.data.slice(0,8).map(p =>
       `<div style="padding:.4rem .75rem;cursor:pointer;" onmousedown="selecionarPac(${p.id},'${(p.nome_exibicao||'').replace(/'/g,"\\'")}')">
-         ${p.nome_exibicao} — ${p.telefone_whatsapp}
+         ${p.nome_exibicao} — <span style="color:var(--text-muted);font-size:.88rem;">${fmtTelefone(p.telefone_whatsapp)}</span>
        </div>`
     ).join('');
     div.style.display = 'block';
