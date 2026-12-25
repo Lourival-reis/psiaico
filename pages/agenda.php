@@ -487,7 +487,9 @@ function renderAgenda(seg) {
       });
       const ferDiaCell = ferMap[fmtISO(d)];
       const cellBg = ferDiaCell ? `background:${ferHatch(ferDiaCell.categoria)};` : '';
-      body += `<td style="vertical-align:top;padding:.25rem;${cellBg}">${cell}</td>`;
+      const dataISO = fmtISO(d);
+      body += `<td style="vertical-align:top;padding:.25rem;min-height:36px;cursor:pointer;${cellBg}"
+                   onclick="abrirCelulaVazia(event,'${dataISO}',${h})">${cell}</td>`;
     });
     body += '</tr>';
   }
@@ -949,7 +951,13 @@ document.getElementById('form-agendar').addEventListener('submit', (e) => {
   enviarAgendamento();
 });
 
-function abrirModalAgendar() {
+// Clique em célula vazia da grade — ignora cliques em sessão/bloqueio existentes
+function abrirCelulaVazia(e, data, hora) {
+  if (e.target.closest('[onclick^="verSessao"]') || e.target.closest('[onclick^="verBloqueio"]')) return;
+  abrirModalAgendar(data, hora);
+}
+
+function abrirModalAgendar(data, hora) {
   document.getElementById('form-agendar').reset();
   document.getElementById('ag-pac-selected').textContent = '';
   document.getElementById('ag-paciente_id').value = '';
@@ -958,8 +966,8 @@ function abrirModalAgendar() {
   document.getElementById('btn-confirmar-ag').disabled = true;
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
   atualizarModalidades(document.getElementById('ag-psicologa_id').value);
-  // Default date to today (local date, não UTC)
-  document.getElementById('ag-data').value = fmtISO(new Date());
+  // Data: usa a clicada ou hoje
+  document.getElementById('ag-data').value = data || fmtISO(new Date());
   // Reset recorrência
   document.getElementById('ag-recorrente').checked = false;
   document.getElementById('ag-recorrencia-box').style.display = 'none';
@@ -967,6 +975,24 @@ function abrirModalAgendar() {
   document.getElementById('ag-freq').value = 'semanal';
   document.getElementById('ag-segundo-dia-box').style.display = 'none';
   openModal('modal-agendar');
+  // Se veio com hora da grade: busca slots e auto-seleciona o horário clicado
+  if (hora !== undefined && psiId && document.getElementById('ag-tipo_id').value) {
+    buscarSlots().then(() => selecionarSlotPorHora(hora));
+  }
+}
+
+// Seleciona automaticamente o slot que corresponde à hora clicada (se disponível)
+function selecionarSlotPorHora(hora) {
+  const hPad = String(hora).padStart(2, '0');
+  const btns = document.querySelectorAll('#ag-slots .slot-btn');
+  for (const btn of btns) {
+    const ini = btn.dataset.inicio || '';
+    const hSlot = new Date(ini).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo'});
+    if (hSlot.startsWith(hPad + ':')) {
+      btn.click();
+      break;
+    }
+  }
 }
 
 // ---- Bloqueios ----
