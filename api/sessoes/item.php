@@ -158,6 +158,12 @@ if ($method === 'PUT') {
         json_ok(['_serie_remarcadas' => $remarcadas, '_serie_conflitos' => $conflitos]);
     }
 
+    // Sessões finalizadas são somente-leitura
+    $status_final = ['realizada', 'falta', 'cancelada_paciente', 'cancelada_paciente_tardio', 'cancelada_clinica', 'expirada'];
+    if (in_array($ses['status'], $status_final, true)) {
+        json_error('Sessão já finalizada e não pode ser alterada.', 409);
+    }
+
     $campos = [];
     $params = [];
 

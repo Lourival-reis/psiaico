@@ -179,7 +179,8 @@ if ($method === 'POST') {
 
     // 5. Determine status
     $origem = $b['origem'] ?? 'painel';
-    $status = 'agendada';
+    // Agendamentos pelo painel já entram como confirmados; WhatsApp/agente aguarda confirmação
+    $status = ($origem === 'painel') ? 'confirmada' : 'agendada';
 
     // 6. Insert v2
     $sala_id = !empty($b['sala_id']) ? (int)$b['sala_id'] : null;
@@ -251,6 +252,8 @@ if ($method === 'POST') {
                 ->execute([$evento['meet_link'], $evento['event_id'], $newId]);
             $nova['meet_link']       = $evento['meet_link'];
             $nova['google_event_id'] = $evento['event_id'];
+        } else {
+            error_log('[Google Calendar] google_criar_evento retornou null — clinica_id=' . $clinica_id);
         }
 
         // Calendário pessoal da profissional

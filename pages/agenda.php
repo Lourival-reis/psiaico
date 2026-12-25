@@ -296,6 +296,7 @@ let sessoes      = [];
 let bloqueios    = [];
 let feriados     = [];
 let pacSearch    = null;
+let psicologasMap = {}; // id → { atende_online, atende_presencial }
 
 // ---- Week helpers ----
 function getSegunda(offset = 0) {
@@ -710,6 +711,28 @@ document.querySelectorAll('.filter-status').forEach(el =>
 );
 
 // ---- Select psicóloga ----
+function atualizarModalidades(id) {
+  const psi = psicologasMap[String(id)];
+  const sel = document.getElementById('ag-modalidade');
+  if (!sel) return;
+  // Sem profissional selecionado → exibe ambas
+  const online     = !psi || psi.atende_online     == 1;
+  const presencial = !psi || psi.atende_presencial == 1;
+  sel.innerHTML = '';
+  if (presencial) sel.innerHTML += '<option value="presencial">Presencial</option>';
+  if (online)     sel.innerHTML += '<option value="online">Online</option>';
+  // Fallback: se o profissional não tiver nenhuma modalidade cadastrada, exibe ambas
+  if (sel.options.length === 0) {
+    sel.innerHTML = '<option value="presencial">Presencial</option><option value="online">Online</option>';
+  }
+  // Quando só uma modalidade disponível: desabilita o select (sem escolha a fazer)
+  sel.disabled = psi && sel.options.length === 1;
+}
+
+document.getElementById('ag-psicologa_id').addEventListener('change', (e) => {
+  atualizarModalidades(e.target.value);
+});
+
 async function carregarPsicologas() {
   const r = await get('/psicologas/index.php?ativo=1');
   if (!r?.ok) return;
@@ -717,6 +740,7 @@ async function carregarPsicologas() {
   const sel2 = document.getElementById('ag-psicologa_id');
   const sel3 = document.getElementById('bloq-psicologa_id');
   r.data.forEach(p => {
+    psicologasMap[String(p.id)] = p;
     sel1.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
     sel2.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
     sel3.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`;
@@ -933,6 +957,7 @@ function abrirModalAgendar() {
   document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
   document.getElementById('btn-confirmar-ag').disabled = true;
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
+  atualizarModalidades(document.getElementById('ag-psicologa_id').value);
   // Default date to today (local date, não UTC)
   document.getElementById('ag-data').value = fmtISO(new Date());
   // Reset recorrência
