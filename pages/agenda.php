@@ -290,13 +290,14 @@ include __DIR__ . '/../components/layout.php';
 $inline_js = <<<'JS'
 // ---- State ----
 // A partir de quinta-feira já abre na próxima semana (dia >= 4: Qui=4, Sex=5, Sáb=6)
-let semanaOffset = new Date().getDay() >= 4 ? 1 : 0;
-let psiId        = '';
-let sessoes      = [];
-let bloqueios    = [];
-let feriados     = [];
-let pacSearch    = null;
-let psicologasMap = {}; // id → { atende_online, atende_presencial }
+let semanaOffset    = new Date().getDay() >= 4 ? 1 : 0;
+let psiId           = '';
+let sessoes         = [];
+let bloqueios       = [];
+let feriados        = [];
+let disponibilidades = []; // janelas de atendimento do profissional
+let pacSearch       = null;
+let psicologasMap   = {}; // id → { atende_online, atende_presencial }
 
 // ---- Week helpers ----
 function getSegunda(offset = 0) {
@@ -358,20 +359,22 @@ async function carregarAgenda() {
     : [get(`/feriados/index.php?ano=${anoSeg}`), get(`/feriados/index.php?ano=${anoSex}`)];
 
   try {
-    const [rSes, rBloq, ...rFers] = await Promise.all([
+    const [rSes, rBloq, rDisp, ...rFers] = await Promise.all([
       get(`/sessoes/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
       get(`/bloqueios/index.php?psicologa_id=${psiId}&data_inicio=${fmtISO(seg)}&data_fim=${fmtISO(sex)}`),
+      get(`/disponibilidades/index.php?psicologa_id=${psiId}`),
       ...ferPromises,
     ]);
-    sessoes   = rSes?.ok  ? rSes.data  : [];
-    bloqueios = rBloq?.ok ? rBloq.data : [];
-    feriados  = rFers.flatMap(r => r?.ok ? r.data : []);
+    sessoes          = rSes?.ok   ? rSes.data   : [];
+    bloqueios        = rBloq?.ok  ? rBloq.data  : [];
+    disponibilidades = rDisp?.ok  ? rDisp.data  : [];
+    feriados         = rFers.flatMap(r => r?.ok ? r.data : []);
   } catch (e) {
     console.error('[carregarAgenda]', e);
-    // Garante que a grade sempre renderiza, mesmo com falha parcial
-    sessoes   = sessoes   || [];
-    bloqueios = bloqueios || [];
-    feriados  = feriados  || [];
+    sessoes          = sessoes          || [];
+    bloqueios        = bloqueios        || [];
+    disponibilidades = disponibilidades || [];
+    feriados         = feriados         || [];
   }
 
   renderAgenda(seg);
@@ -384,6 +387,19 @@ const FER_BG   = { feriado: 'rgba(220,38,38,.07)', recesso: 'rgba(234,88,12,.07)
 function ferHatch(cat) {
   const c = FER_BG[cat] || 'rgba(0,0,0,.05)';
   return `repeating-linear-gradient(-45deg,transparent,transparent 5px,${c} 5px,${c} 10px)`;
+}
+
+// Retorna true se o profissional atende no dia da semana (0=Dom) e hora (inteiro)
+function horarioDisponivel(diaSemana, hora) {
+  if (!disponibilidades.length) return true; // sem dados: tudo branco
+  return disponibilidades.some(d => {
+    if (parseInt(d.dia_semana) !== diaSemana) return false;
+    const [hI, mI] = d.hora_inicio.split(':').map(Number);
+    const [hF, mF] = d.hora_fim.split(':').map(Number);
+    const minI = hI * 60 + mI;
+    const minF = hF * 60 + mF;
+    return hora * 60 >= minI && hora * 60 < minF;
+  });
 }
 
 function renderAgenda(seg) {
@@ -485,10 +501,20 @@ function renderAgenda(seg) {
                    </div>`;
         }
       });
-      const ferDiaCell = ferMap[fmtISO(d)];
-      const cellBg = ferDiaCell ? `background:${ferHatch(ferDiaCell.categoria)};` : '';
-      const dataISO = fmtISO(d);
-      body += `<td style="vertical-align:top;padding:.25rem;min-height:36px;cursor:pointer;${cellBg}"
+      const ferDiaCell  = ferMap[fmtISO(d)];
+      const disponivel  = horarioDisponivel(d.getDay(), h);
+      const dataISO     = fmtISO(d);
+      // Prioridade: feriado hatch > indisponível cinza > disponível branco
+      let cellBg;
+      if (ferDiaCell) {
+        cellBg = `background:${ferHatch(ferDiaCell.categoria)};`;
+      } else if (!disponivel) {
+        cellBg = 'background:#f3f4f6;';
+      } else {
+        cellBg = '';
+      }
+      const cursorStyle = disponivel && !ferDiaCell ? 'cursor:pointer;' : 'cursor:default;';
+      body += `<td style="vertical-align:top;padding:.25rem;min-height:36px;${cursorStyle}${cellBg}"
                    onclick="abrirCelulaVazia(event,'${dataISO}',${h})">${cell}</td>`;
     });
     body += '</tr>';
@@ -735,6 +761,13 @@ document.getElementById('ag-psicologa_id').addEventListener('change', (e) => {
   atualizarModalidades(e.target.value);
 });
 
+// Quando tipo é selecionado com pendingHora ativo: busca slots e auto-seleciona a hora clicada
+document.getElementById('ag-tipo_id').addEventListener('change', () => {
+  if (pendingHora === null) return;
+  if (!document.getElementById('ag-psicologa_id').value) return;
+  buscarSlots(false).then(() => selecionarSlotPorHora(pendingHora));
+});
+
 async function carregarPsicologas() {
   const r = await get('/psicologas/index.php?ativo=1');
   if (!r?.ok) return;
@@ -839,7 +872,8 @@ function selecionarPac(id, nome) {
 }
 
 // ---- Buscar slots ----
-async function buscarSlots() {
+async function buscarSlots(manual = true) {
+  if (manual) pendingHora = null; // clique manual cancela auto-seleção
   const psi  = document.getElementById('ag-psicologa_id').value;
   const tipo = document.getElementById('ag-tipo_id').value;
   const mod  = document.getElementById('ag-modalidade').value;
@@ -951,13 +985,19 @@ document.getElementById('form-agendar').addEventListener('submit', (e) => {
   enviarAgendamento();
 });
 
-// Clique em célula vazia da grade — ignora cliques em sessão/bloqueio existentes
+// Hora pré-selecionada ao abrir o modal via clique na grade
+let pendingHora = null;
+
+// Clique em célula vazia da grade — ignora cliques em sessão/bloqueio e horários indisponíveis
 function abrirCelulaVazia(e, data, hora) {
   if (e.target.closest('[onclick^="verSessao"]') || e.target.closest('[onclick^="verBloqueio"]')) return;
+  const dia = new Date(data + 'T00:00:00').getDay();
+  if (!horarioDisponivel(dia, hora)) return;
   abrirModalAgendar(data, hora);
 }
 
 function abrirModalAgendar(data, hora) {
+  pendingHora = (hora !== undefined) ? hora : null;
   document.getElementById('form-agendar').reset();
   document.getElementById('ag-pac-selected').textContent = '';
   document.getElementById('ag-paciente_id').value = '';
@@ -975,10 +1015,6 @@ function abrirModalAgendar(data, hora) {
   document.getElementById('ag-freq').value = 'semanal';
   document.getElementById('ag-segundo-dia-box').style.display = 'none';
   openModal('modal-agendar');
-  // Se veio com hora da grade: busca slots e auto-seleciona o horário clicado
-  if (hora !== undefined && psiId && document.getElementById('ag-tipo_id').value) {
-    buscarSlots().then(() => selecionarSlotPorHora(hora));
-  }
 }
 
 // Seleciona automaticamente o slot que corresponde à hora clicada (se disponível)
