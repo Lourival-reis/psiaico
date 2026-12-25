@@ -15,9 +15,9 @@ $clinica_id = clinica_id($payload);
 $id         = (int)($_GET['id'] ?? 0);
 if (!$id) json_error('ID inválido.', 400);
 
-// Buscar bloqueio
-$stmt = $pdo->prepare('SELECT * FROM bloqueios WHERE id = ?');
-$stmt->execute([$id]);
+// Buscar bloqueio garantindo que pertence à clínica
+$stmt = $pdo->prepare('SELECT * FROM bloqueios WHERE id = ? AND clinica_id = ?');
+$stmt->execute([$id, $clinica_id]);
 $bloqueio = $stmt->fetch();
 if (!$bloqueio) json_error('Não encontrado.', 404);
 

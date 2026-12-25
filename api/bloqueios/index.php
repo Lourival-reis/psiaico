@@ -57,10 +57,11 @@ if ($method === 'POST') {
     }
 
     $stmt = $pdo->prepare(
-        'INSERT INTO bloqueios (psicologa_id, sala_id, inicio, fim, motivo)
-         VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO bloqueios (clinica_id, psicologa_id, sala_id, inicio, fim, motivo)
+         VALUES (?, ?, ?, ?, ?, ?)'
     );
     $stmt->execute([
+        $clinica_id,
         $psi_id,
         $b['sala_id'] ?? null,
         $b['inicio'],
