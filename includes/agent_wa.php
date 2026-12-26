@@ -23,7 +23,14 @@ function _wa_log_agent(string $msg, mixed $data = null): void {
  * Processa uma mensagem recebida e retorna a resposta do agente.
  */
 function agent_processar(string $telefone, string $texto, int $clinica_id): string {
-    $pdo      = db();
+    $pdo = db();
+
+    // Normaliza para E.164 canônico (55 + DDD + 9 + 8 dígitos = 13 dígitos BR)
+    // Evita divergência quando WA envia com/sem o 9 extra (ex: 553199... vs 55319...)
+    $cfg_fone = clinica_config($clinica_id, ['fone_cod_pais_padrao'], ['fone_cod_pais_padrao' => '55']);
+    $cod_pais = $cfg_fone['fone_cod_pais_padrao'] ?: '55';
+    $telefone = $cod_pais . _wa_normalizar_fone($telefone, $cod_pais, '');
+
     $conversa = _wa_carregar_conversa($telefone, $clinica_id, $pdo);
 
     $historico_anterior = $conversa['historico'] ?? [];
@@ -1359,11 +1366,27 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
 // ── Gestão de conversa ────────────────────────────────────────────────────────
 
 function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): array {
+    // Tenta o número canônico primeiro; se não encontrar, tenta a variação com/sem o 9 extra
+    $tel_alt = null;
+    $n = preg_replace('/\D/', '', $telefone);
+    if (strlen($n) === 13 && substr($n, 0, 2) === '55') {
+        // 13 dígitos (com 9): tenta também sem o 9 → 12 dígitos
+        $local = substr($n, 2); // 11 dígitos
+        $tel_alt = '55' . substr($local, 0, 2) . substr($local, 3); // remove o 9 após DDD → 12 dígitos
+    } elseif (strlen($n) === 12 && substr($n, 0, 2) === '55') {
+        // 12 dígitos (sem 9): tenta também com o 9 → 13 dígitos
+        $local = substr($n, 2); // 10 dígitos
+        $tel_alt = '55' . substr($local, 0, 2) . '9' . substr($local, 2); // insere 9 após DDD → 13 dígitos
+    }
+
+    $variacoes = array_values(array_unique(array_filter([$telefone, $tel_alt])));
+    $ph = implode(',', array_fill(0, count($variacoes), '?'));
+
     $stmt = $pdo->prepare(
-        'SELECT historico, contexto, paciente_id, atualizado_em FROM whatsapp_conversas
-         WHERE telefone = ? AND clinica_id = ?'
+        "SELECT historico, contexto, paciente_id, atualizado_em FROM whatsapp_conversas
+         WHERE telefone IN ({$ph}) AND clinica_id = ? ORDER BY atualizado_em DESC LIMIT 1"
     );
-    $stmt->execute([$telefone, $clinica_id]);
+    $stmt->execute(array_merge($variacoes, [$clinica_id]));
     $row = $stmt->fetch();
 
     if (!$row) return ['historico' => [], 'contexto' => [], 'paciente_id' => null];
