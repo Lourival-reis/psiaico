@@ -16,7 +16,17 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-$stmt = $pdo->prepare('SELECT id, nome, email, perfil, psicologa_id, ativo, criado_em FROM usuarios WHERE id = ? AND clinica_id = ?');
+// ── Detectar nome da coluna: v2 usa psicologa_referencia_id, v1 usa psicologa_id
+$psi_col = 'psicologa_id';
+try {
+    $pdo->query('SELECT psicologa_referencia_id FROM usuarios LIMIT 0');
+    $psi_col = 'psicologa_referencia_id';
+} catch (Throwable $e) {}
+
+$stmt = $pdo->prepare(
+    "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
+     FROM usuarios WHERE id = ? AND clinica_id = ?"
+);
 $stmt->execute([$id, $clinica_id]);
 $usr = $stmt->fetch();
 if (!$usr) json_error('Usuário não encontrado.', 404);
@@ -37,7 +47,6 @@ if ($method === 'PUT') {
         $params[] = trim($b['nome']);
     }
     if (array_key_exists('email', $b) && !empty($b['email'])) {
-        // Check unique within clinica
         $check = $pdo->prepare('SELECT id FROM usuarios WHERE email = ? AND clinica_id = ? AND id != ?');
         $check->execute([trim($b['email']), $clinica_id, $id]);
         if ($check->fetch()) json_error('E-mail já em uso por outro usuário.', 409);
@@ -53,7 +62,7 @@ if ($method === 'PUT') {
         $params[] = $b['perfil'];
     }
     if (array_key_exists('psicologa_id', $b)) {
-        $campos[] = 'psicologa_id = ?';
+        $campos[] = "{$psi_col} = ?";
         $params[] = $b['psicologa_id'] ? (int)$b['psicologa_id'] : null;
     }
     if (array_key_exists('ativo', $b)) {
@@ -73,7 +82,8 @@ if ($method === 'PUT') {
         ->execute($params);
 
     $depois = $pdo->query(
-        "SELECT id, nome, email, perfil, psicologa_id, ativo, criado_em FROM usuarios WHERE id = $id"
+        "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
+         FROM usuarios WHERE id = {$id}"
     )->fetch();
     auditar((string)$payload['sub'], 'atualizar', 'usuarios', $id, $antes, $depois, $clinica_id);
     json_ok($depois);

@@ -13,13 +13,24 @@ $method     = $_SERVER['REQUEST_METHOD'];
 $pdo        = db();
 $clinica_id = clinica_id($payload);
 
+// ── Detectar nome da coluna: v2 usa psicologa_referencia_id, v1 usa psicologa_id
+$psi_col = 'psicologa_id';
+try {
+    $pdo->query('SELECT psicologa_referencia_id FROM usuarios LIMIT 0');
+    $psi_col = 'psicologa_referencia_id';
+} catch (Throwable $e) {}
+
 if ($method === 'GET') {
-    $stmt = $pdo->prepare(
-        'SELECT id, nome, email, perfil, psicologa_id, ativo, criado_em
-         FROM usuarios WHERE clinica_id = ? ORDER BY nome, email'
-    );
-    $stmt->execute([$clinica_id]);
-    json_ok($stmt->fetchAll());
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
+             FROM usuarios WHERE clinica_id = ? ORDER BY nome, email"
+        );
+        $stmt->execute([$clinica_id]);
+        json_ok($stmt->fetchAll());
+    } catch (Throwable $e) {
+        json_error('Erro ao carregar usuários: ' . $e->getMessage(), 500);
+    }
 }
 
 if ($method === 'POST') {
@@ -36,29 +47,34 @@ if ($method === 'POST') {
         json_error('Perfil inválido.', 422, ['perfil' => 'Valor inválido']);
     }
 
-    // Check email unique within clinica
     $check = $pdo->prepare('SELECT id FROM usuarios WHERE email = ? AND clinica_id = ?');
     $check->execute([trim($b['email']), $clinica_id]);
     if ($check->fetch()) json_error('E-mail já cadastrado.', 409);
 
     $hash = password_hash($b['senha'], PASSWORD_BCRYPT);
-    $stmt = $pdo->prepare(
-        'INSERT INTO usuarios (clinica_id, nome, email, senha_hash, perfil, psicologa_id) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $clinica_id,
-        trim($b['nome']),
-        trim($b['email']),
-        $hash,
-        $b['perfil'],
-        !empty($b['psicologa_id']) ? (int)$b['psicologa_id'] : null,
-    ]);
-    $newId = $pdo->lastInsertId();
-    $novo  = $pdo->query(
-        "SELECT id, nome, email, perfil, psicologa_id, ativo, criado_em FROM usuarios WHERE id = $newId"
-    )->fetch();
-    auditar((string)$payload['sub'], 'criar', 'usuarios', $newId, null, $novo, $clinica_id);
-    json_ok($novo, 201);
+    try {
+        $stmt = $pdo->prepare(
+            "INSERT INTO usuarios (clinica_id, nome, email, senha_hash, perfil, {$psi_col})
+             VALUES (?, ?, ?, ?, ?, ?)"
+        );
+        $stmt->execute([
+            $clinica_id,
+            trim($b['nome']),
+            trim($b['email']),
+            $hash,
+            $b['perfil'],
+            !empty($b['psicologa_id']) ? (int)$b['psicologa_id'] : null,
+        ]);
+        $newId = $pdo->lastInsertId();
+        $novo  = $pdo->query(
+            "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
+             FROM usuarios WHERE id = {$newId}"
+        )->fetch();
+        auditar((string)$payload['sub'], 'criar', 'usuarios', $newId, null, $novo, $clinica_id);
+        json_ok($novo, 201);
+    } catch (Throwable $e) {
+        json_error('Erro ao criar usuário: ' . $e->getMessage(), 500);
+    }
 }
 
 json_error('Método não permitido.', 405);
