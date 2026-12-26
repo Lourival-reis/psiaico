@@ -297,7 +297,10 @@ function renderPac(lista) {
     return;
   }
   tbody.innerHTML = lista.map(p => {
-    const cidadeUf = [p.cidade, p.uf].filter(Boolean).join('/') || '—';
+    const isBrasil  = !p.pais || p.pais.trim().toLowerCase() === 'brasil';
+    const cidadeUf  = isBrasil
+      ? [p.cidade, p.uf].filter(Boolean).join('/') || '—'
+      : [p.cidade, p.pais].filter(Boolean).join('/') || '—';
     return `
     <tr style="cursor:pointer;" onclick="verPaciente(${p.id})">
       <td style="text-align:center;padding:.4rem .5rem;">${_avatarHtml(p)}</td>
