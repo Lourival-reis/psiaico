@@ -69,10 +69,45 @@ if ($method === 'GET') {
     );
     $stmt->execute([$id]);
     $publicos_rows = $stmt->fetchAll();
-    $psi['publicos']          = array_column($publicos_rows, 'codigo');
-    // v2: especialidades e generos_atendidos foram removidas; retorna arrays vazios para compat
+    $psi['publicos'] = array_column($publicos_rows, 'codigo');
+
+    // Gêneros atendidos: tenta coluna JSON em psicologas, depois tabela própria, senão []
     $psi['generos_atendidos'] = [];
-    $psi['especialidades']    = [];
+    $gen_col_existe = false;
+    try {
+        $pdo->query('SELECT generos_atendidos FROM psicologas LIMIT 0');
+        $gen_col_existe = true;
+    } catch (Throwable $e) {}
+
+    if ($gen_col_existe) {
+        $raw = $psi['generos_atendidos'] ?? null;
+        $psi['generos_atendidos'] = $raw
+            ? (is_array($raw) ? $raw : (json_decode($raw, true) ?? []))
+            : [];
+    } else {
+        try {
+            $gstmt = $pdo->prepare(
+                'SELECT genero FROM psicologa_generos_atendidos WHERE psicologa_id = ?'
+            );
+            $gstmt->execute([$id]);
+            $psi['generos_atendidos'] = array_column($gstmt->fetchAll(), 'genero');
+        } catch (Throwable $e) {}
+    }
+
+    // Especialidades: tenta coluna JSON em psicologas, senão []
+    $psi['especialidades'] = [];
+    $esp_col_existe = false;
+    try {
+        $pdo->query('SELECT especialidades FROM psicologas LIMIT 0');
+        $esp_col_existe = true;
+    } catch (Throwable $e) {}
+
+    if ($esp_col_existe) {
+        $raw = $psi['especialidades'] ?? null;
+        $psi['especialidades'] = $raw
+            ? (is_array($raw) ? $raw : (json_decode($raw, true) ?? []))
+            : [];
+    }
 
     // Mapeia telefone_e164 → telefone_whatsapp para compatibilidade com frontend
     $psi['telefone_whatsapp'] = $psi['telefone_e164'] ?? null;
@@ -110,9 +145,39 @@ if ($method === 'PUT') {
         }
     }
 
-    // v2: especialidades, publicos, generos_atendidos não são mais colunas JSON na tabela
-    // São gerenciados via psicologa_publicos (publicos) e psicologa_abordagens (especialidades)
-    // — aceitos do frontend mas não gravados diretamente
+    // Especialidades: salva em coluna JSON se existir
+    if (array_key_exists('especialidades', $b)) {
+        try {
+            $pdo->query('SELECT especialidades FROM psicologas LIMIT 0');
+            $campos[] = 'especialidades = ?';
+            $params[] = json_encode(array_values((array)$b['especialidades']), JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {}
+    }
+
+    // Gêneros atendidos: salva em coluna JSON se existir, senão em tabela própria
+    if (array_key_exists('generos_atendidos', $b)) {
+        $gen_col = false;
+        try {
+            $pdo->query('SELECT generos_atendidos FROM psicologas LIMIT 0');
+            $gen_col = true;
+        } catch (Throwable $e) {}
+
+        if ($gen_col) {
+            $campos[] = 'generos_atendidos = ?';
+            $params[] = json_encode(array_values((array)$b['generos_atendidos']), JSON_UNESCAPED_UNICODE);
+        } else {
+            try {
+                $pdo->prepare('DELETE FROM psicologa_generos_atendidos WHERE psicologa_id = ?')
+                    ->execute([$id]);
+                $gins = $pdo->prepare(
+                    'INSERT INTO psicologa_generos_atendidos (psicologa_id, genero) VALUES (?, ?)'
+                );
+                foreach ((array)$b['generos_atendidos'] as $gen) {
+                    $gins->execute([$id, $gen]);
+                }
+            } catch (Throwable $e) {}
+        }
+    }
 
     if ($campos) {
         $params[] = $id;
