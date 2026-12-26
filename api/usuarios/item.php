@@ -16,15 +16,16 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-// ── Detectar nome da coluna de vínculo com psicóloga ────────────────────────
-$psi_col = 'NULL'; // fallback: coluna não existe
-foreach (['psicologa_id', 'psicologa_referencia_id'] as $_c) {
-    try {
-        $pdo->query("SELECT {$_c} FROM usuarios LIMIT 0");
-        $psi_col = $_c;
-        break;
-    } catch (Throwable $e) {}
-}
+// ── Detectar coluna de vínculo com psicóloga via INFORMATION_SCHEMA ──────────
+$r = $pdo->query(
+    "SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME   = 'usuarios'
+       AND COLUMN_NAME IN ('psicologa_id','psicologa_referencia_id')
+     LIMIT 1"
+);
+$psi_col = ($r ? $r->fetchColumn() : false) ?: 'NULL';
 
 $stmt = $pdo->prepare(
     "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
