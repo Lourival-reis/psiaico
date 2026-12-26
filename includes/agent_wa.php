@@ -471,11 +471,15 @@ IMPORTANTE: os dados de buscar_sessoes_paciente já estão injetados no históri
 FLUXO DE REMARCAÇÃO (alterar horário):
 GATILHO: paciente pede para "alterar", "remarcar", "trocar" um horário existente.
 AÇÃO IMEDIATA:
-  1. Chame buscar_sessoes_paciente para identificar qual sessão remarcar.
-  2. Chame cancelar_sessao na sessão atual.
-  3. Chame buscar_horarios para buscar o novo horário pedido.
-  4. Apresente os horários disponíveis ao paciente e aguarde confirmação.
-  5. Após confirmação: chame criar_agendamento com o novo horário.
+  1. Os dados de buscar_sessoes_paciente já estão injetados no histórico — identifique o sessao_id da sessão a remarcar.
+  2. Chame buscar_horarios para o novo horário pedido.
+  3. Apresente os horários disponíveis e aguarde o paciente confirmar qual deseja.
+  4. Após o paciente confirmar o novo horário:
+     a. Chame cancelar_sessao com o sessao_id da sessão atual (use o id do histórico).
+     b. Chame criar_agendamento com o novo horário confirmado.
+     c. Confirme ao paciente que a remarcação foi concluída.
+PROIBIDO: criar novo agendamento sem antes cancelar o atual via cancelar_sessao.
+IMPORTANTE: execute cancelar_sessao e criar_agendamento na MESMA resposta (mesma rodada de ferramentas).
 
 REGRAS GERAIS:
 - Use sempre as ferramentas para buscar dados reais — nunca invente informações.
