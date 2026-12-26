@@ -72,6 +72,25 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Teclado: Escape fecha o modal aberto; Backspace fora de input não navega de volta
+document.addEventListener('keydown', (e) => {
+  const modalAberto = document.querySelector('.modal-overlay.open');
+  if (!modalAberto) return;
+
+  if (e.key === 'Escape') {
+    modalAberto.classList.remove('open');
+    return;
+  }
+
+  // Backspace fora de campo editável: bloqueia navegação do browser
+  if (e.key === 'Backspace') {
+    const tag = document.activeElement?.tagName;
+    const editavel = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
+                  || document.activeElement?.isContentEditable;
+    if (!editavel) e.preventDefault();
+  }
+});
+
 // ── Sidebar mobile ─────────────────────────────────────────
 function toggleSidebar() {
   document.querySelector('.sidebar')?.classList.toggle('open');
