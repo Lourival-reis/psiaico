@@ -124,11 +124,11 @@ async function editarTipo(id) {
   if (!r?.ok) { toast('Erro ao carregar', 'error'); return; }
   const t = r.data;
   document.getElementById('tipo-id').value                       = t.id;
-  document.getElementById('tipo-nome').value                     = t.nome;
-  document.getElementById('tipo-duracao_min').value              = t.duracao_min;
-  document.getElementById('tipo-intervalo_apos_min').value       = t.intervalo_apos_min;
-  document.getElementById('tipo-valor_padrao').value             = t.valor_padrao;
-  document.getElementById('tipo-permite_recorrencia').checked    = !!t.permite_recorrencia;
+  document.getElementById('tipo-nome').value                     = t.nome ?? '';
+  document.getElementById('tipo-duracao_min').value              = t.duracao_min ?? '';
+  document.getElementById('tipo-intervalo_apos_min').value       = t.intervalo_apos_min ?? 10;
+  document.getElementById('tipo-valor_padrao').value             = t.valor_padrao ?? 0;
+  document.getElementById('tipo-permite_recorrencia').checked    = t.permite_recorrencia == null ? true : !!t.permite_recorrencia;
   document.getElementById('tipo-exige_elegibilidade').checked    = !!t.exige_elegibilidade;
   document.getElementById('tipo-exige_confirmacao_humana').checked = !!t.exige_confirmacao_humana;
   document.getElementById('modal-tipo-title').textContent = 'Editar Tipo';
