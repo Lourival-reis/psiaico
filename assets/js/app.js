@@ -65,30 +65,14 @@ function closeModal(id) {
   document.getElementById(id)?.classList.remove('open');
 }
 
-// Fechar modal clicando fora
-document.addEventListener('click', (e) => {
-  if (e.target.classList.contains('modal-overlay')) {
-    e.target.classList.remove('open');
-  }
-});
-
-// Teclado: Escape fecha o modal aberto; Backspace fora de input não navega de volta
+// Backspace fora de campo editável não navega de volta quando modal está aberto
 document.addEventListener('keydown', (e) => {
-  const modalAberto = document.querySelector('.modal-overlay.open');
-  if (!modalAberto) return;
-
-  if (e.key === 'Escape') {
-    modalAberto.classList.remove('open');
-    return;
-  }
-
-  // Backspace fora de campo editável: bloqueia navegação do browser
-  if (e.key === 'Backspace') {
-    const tag = document.activeElement?.tagName;
-    const editavel = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
-                  || document.activeElement?.isContentEditable;
-    if (!editavel) e.preventDefault();
-  }
+  if (e.key !== 'Backspace') return;
+  if (!document.querySelector('.modal-overlay.open')) return;
+  const tag = document.activeElement?.tagName;
+  const editavel = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)
+                || document.activeElement?.isContentEditable;
+  if (!editavel) e.preventDefault();
 });
 
 // ── Sidebar mobile ─────────────────────────────────────────
