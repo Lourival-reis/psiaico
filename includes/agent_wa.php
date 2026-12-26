@@ -39,6 +39,38 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     $historico   = $historico_anterior;
     $historico[] = ['role' => 'user', 'content' => $texto];
 
+    // Pré-executa ferramentas críticas quando o modelo costuma ignorar o GATILHO:
+    // cancela/consulta sessões — injeta buscar_sessoes no histórico antes do Claude,
+    // garantindo que ele sempre tenha sessao_id real para chamar cancelar_sessao.
+    $paciente_id_ctx = $conversa['contexto']['paciente_id'] ?? null;
+    if ($paciente_id_ctx) {
+        $texto_lower = mb_strtolower($texto, 'UTF-8');
+        $intent_cancelar = (bool) preg_match('/cancel|desmark|desmarca/u', $texto_lower);
+        $intent_sessoes  = (bool) preg_match('/horário|horario|agendad|sessão|sessao|consulta|próxim|proxim|marcad/u', $texto_lower);
+        if ($intent_cancelar || $intent_sessoes) {
+            $res_sessoes = _ft_buscar_sessoes($paciente_id_ctx, $clinica_id, $pdo);
+            $tool_id = 'pre_' . bin2hex(random_bytes(8));
+            $historico[] = [
+                'role'    => 'assistant',
+                'content' => [[
+                    'type'  => 'tool_use',
+                    'id'    => $tool_id,
+                    'name'  => 'buscar_sessoes_paciente',
+                    'input' => new stdClass(),
+                ]],
+            ];
+            $historico[] = [
+                'role'    => 'user',
+                'content' => [[
+                    'type'        => 'tool_result',
+                    'tool_use_id' => $tool_id,
+                    'content'     => json_encode($res_sessoes, JSON_UNESCAPED_UNICODE),
+                ]],
+            ];
+            _wa_log_agent('pre_exec buscar_sessoes', ['total' => count($res_sessoes['sessoes'] ?? [])]);
+        }
+    }
+
     $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone, $nova_conversa);
 
     ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
