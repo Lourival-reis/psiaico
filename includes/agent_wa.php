@@ -1158,6 +1158,21 @@ function _ft_criar_agendamento(
     $ocupado_ate->modify('+' . (int)$tipo_row['intervalo_apos_min'] . ' minutes');
 
     if (verificar_conflito_sessao($psicologa_id, $inicio_dt, $fim_dt, (int)$tipo_row['intervalo_apos_min'])) {
+        // Diagnóstico: mostra quais sessões estão bloqueando este horário
+        $fim_intervalo_diag = clone $fim_dt;
+        $fim_intervalo_diag->modify('+' . (int)$tipo_row['intervalo_apos_min'] . ' minutes');
+        $diag = $pdo->prepare(
+            "SELECT id, inicio, fim, status, ocupado_ate FROM sessoes
+             WHERE psicologa_id = ? AND inicio < ? AND fim > ?
+             ORDER BY inicio"
+        );
+        $diag->execute([$psicologa_id, $fim_intervalo_diag->format('Y-m-d H:i:s'), $inicio_dt->format('Y-m-d H:i:s')]);
+        _wa_log_agent('criar_agendamento CONFLITO', [
+            'psicologa_id'   => $psicologa_id,
+            'inicio'         => $inicio,
+            'fim_intervalo'  => $fim_intervalo_diag->format('Y-m-d H:i:s'),
+            'sessoes_no_horario' => $diag->fetchAll(PDO::FETCH_ASSOC),
+        ]);
         return ['erro' => 'Horário não está mais disponível. Por favor, escolha outro.'];
     }
 
