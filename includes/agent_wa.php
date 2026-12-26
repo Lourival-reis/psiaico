@@ -445,8 +445,9 @@ AÇÃO IMEDIATA — siga esta sequência sem desvio:
   1. Chame buscar_tipos_atendimento AGORA (não faça perguntas antes).
   2. Se retornar 1 tipo: use-o diretamente. Se retornar mais de 1: pergunte qual o paciente deseja e aguarde resposta.
   3. Modalidade: use 'online' se a profissional só atende online; 'presencial' se só presencial. Pergunte APENAS se atender ambas.
-  4. Se o paciente já mencionou data/hora preferida: chame buscar_horarios_disponiveis com essa data de início.
-     Se não mencionou: chame buscar_horarios_disponiveis sem data (buscará os próximos disponíveis).
+  4. Se o paciente já mencionou data preferida: passe em data_inicio/data_fim.
+     Se mencionou horário preferido (ex: "às 16h", "depois das 15h"): passe também em hora_inicio (formato "HH:MM").
+     Se não mencionou data nem hora: chame sem esses parâmetros (buscará os próximos disponíveis).
   5. Apresente os horários retornados e aguarde o paciente escolher.
   6. Quando o paciente confirmar/escolher: chame criar_agendamento imediatamente.
 PROIBIDO: fazer perguntas sobre data, hora ou modalidade ANTES de chamar buscar_tipos_atendimento.
@@ -510,7 +511,7 @@ function _wa_ferramentas(): array {
         ],
         [
             'name'        => 'buscar_horarios_disponiveis',
-            'description' => 'Busca horários livres para uma profissional. Aceita datas específicas para filtrar por dia (ex: "quarta da próxima semana", "amanhã"). Se o paciente pedir um dia específico, calcule a data a partir de hoje e passe em data_inicio e data_fim.',
+            'description' => 'Busca horários livres para uma profissional. Aceita datas específicas e horário preferido. Se o paciente pedir dia e hora específicos (ex: "segunda às 16h"), passe a data em data_inicio/data_fim e o horário em hora_inicio.',
             'input_schema' => [
                 'type'       => 'object',
                 'properties' => [
@@ -519,6 +520,8 @@ function _wa_ferramentas(): array {
                     'modalidade'   => ['type' => 'string',  'enum' => ['presencial', 'online'], 'description' => 'Modalidade desejada'],
                     'data_inicio'  => ['type' => 'string',  'description' => 'Data inicial no formato YYYY-MM-DD. Se omitido, usa hoje.'],
                     'data_fim'     => ['type' => 'string',  'description' => 'Data final no formato YYYY-MM-DD. Se omitido, usa data_inicio (busca só naquele dia) ou +14 dias se ambas omitidas.'],
+                    'hora_inicio'  => ['type' => 'string',  'description' => 'Horário mínimo preferido no formato HH:MM (ex: "16:00"). Use quando o paciente pedir um horário específico — retorna apenas slots a partir desse horário.'],
+                    'hora_fim'     => ['type' => 'string',  'description' => 'Horário máximo preferido no formato HH:MM (ex: "18:00"). Opcional, delimita o intervalo de busca.'],
                 ],
                 'required' => ['psicologa_id', 'tipo_id', 'modalidade'],
             ],
@@ -639,7 +642,9 @@ function _wa_executar_ferramenta(
                 $input['modalidade']           ?? 'presencial',
                 $input['data_inicio']          ?? null,
                 $input['data_fim']             ?? null,
-                $clinica_id
+                $clinica_id,
+                $input['hora_inicio']          ?? null,
+                $input['hora_fim']             ?? null
             );
 
         case 'buscar_paciente_por_telefone':
@@ -851,7 +856,7 @@ function _ft_buscar_tipos(int $clinica_id, PDO $pdo): array {
     return ['tipos' => $lista];
 }
 
-function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null, ?int $clinica_id = null): array {
+function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade, ?string $data_inicio = null, ?string $data_fim = null, ?int $clinica_id = null, ?string $hora_inicio = null, ?string $hora_fim = null): array {
     if (!$psicologa_id || !$tipo_id) {
         _wa_log_agent('buscar_horarios ERRO', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id]);
         return ['erro' => 'psicologa_id e tipo_id são obrigatórios'];
@@ -859,18 +864,23 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 
     $inicio = $data_inicio ?? date('Y-m-d');
     $fim    = $data_fim ?? date('Y-m-d', strtotime($inicio . ' +14 days'));
-    $max    = 3;
+    $max    = 5; // aumentado de 3 para 5 para cobrir mais opções de horário
 
-    _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim]);
+    // Preferências de horário: passadas quando paciente pede hora específica (ex: "às 16h")
+    $preferencias = [];
+    if ($hora_inicio) $preferencias['hora_inicio'] = $hora_inicio;
+    if ($hora_fim)    $preferencias['hora_fim']    = $hora_fim;
 
-    $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, [], $max, $clinica_id);
+    _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim, 'hora_inicio' => $hora_inicio]);
+
+    $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim, null, null, $preferencias, $max, $clinica_id);
 
     _wa_log_agent('buscar_horarios resultado', ['slots' => count($slots)]);
 
     if (empty($slots)) {
         // Sem slots no intervalo inicial — tenta ampliar para 60 dias antes de desistir
         $fim_ampliado = date('Y-m-d', strtotime($inicio . ' +60 days'));
-        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], 3, $clinica_id);
+        $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, $preferencias, 5, $clinica_id);
         _wa_log_agent('buscar_horarios ampliado 60d', ['slots' => count($slots)]);
     }
 
