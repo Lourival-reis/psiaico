@@ -82,10 +82,20 @@ if (empty($cfg['google_client_id'])) {
     exit;
 }
 
-$redirect_uri = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http')
-    . '://' . $_SERVER['HTTP_HOST']
-    . (defined('APP_BASE') ? APP_BASE : '/psiaico')
-    . '/api/google/callback.php';
+if (defined('APP_PUBLIC_URL')) {
+    $redirect_uri = APP_PUBLIC_URL . '/api/google/callback.php';
+} else {
+    // Detecta HTTPS mesmo em servidores com proxy reverso (ex: Hostinger)
+    $proto = 'http';
+    if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+        $proto = 'https';
+    } elseif (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+        $proto = $_SERVER['HTTP_X_FORWARDED_PROTO'];
+    }
+    $redirect_uri = $proto . '://' . $_SERVER['HTTP_HOST']
+        . (defined('APP_BASE') ? APP_BASE : '/psiaico')
+        . '/api/google/callback.php';
+}
 
 $params = http_build_query([
     'client_id'     => $cfg['google_client_id'],

@@ -46,7 +46,7 @@ if ($method === 'POST') {
     auth_role('admin');
     $b     = body();
     $erros = [];
-    if (empty($b['nome']))          $erros['nome']          = 'Obrigatório';
+    if (empty($b['nome']))           $erros['nome']           = 'Obrigatório';
     if (empty($b['forma_cobranca'])) $erros['forma_cobranca'] = 'Obrigatório';
     if ($erros) json_error('Dados inválidos.', 422, $erros);
 
@@ -54,31 +54,69 @@ if ($method === 'POST') {
         ? json_encode($b['apelidos'], JSON_UNESCAPED_UNICODE)
         : null;
 
-    $stmt = $pdo->prepare(
-        'INSERT INTO convenios
-            (clinica_id, nome, apelidos, codigo_link, categoria, forma_cobranca, exige_autorizacao,
-             limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
-             instrucoes_agente, encaminhamento)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    );
-    $stmt->execute([
-        $clinica_id,
-        trim($b['nome']),
-        $apelidos,
-        $b['codigo_link']            ?? null,
-        $b['categoria']              ?? 'outro',
-        $b['forma_cobranca'],
-        isset($b['exige_autorizacao']) ? (int)(bool)$b['exige_autorizacao'] : 0,
-        $b['limite_sessoes_periodo'] ?? null,
-        $b['periodo_limite']         ?? null,
-        $b['prazo_pagamento_dias']   ?? null,
-        $b['instrucoes_agente']      ?? null,
-        $b['encaminhamento']         ?? 'agente',
-    ]);
-    $id   = $pdo->lastInsertId();
-    $novo = $pdo->query("SELECT * FROM convenios WHERE id = $id")->fetch();
+    // v2: condicoes_acesso; v1 fallback: convenios
+    $table = 'condicoes_acesso';
+    try {
+        $pdo->query('SELECT 1 FROM condicoes_acesso LIMIT 0');
+    } catch (Throwable $e) {
+        $table = 'convenios';
+    }
+
+    if ($table === 'condicoes_acesso') {
+        // v2: forma_cobranca muda 'convenio_paga_clinica' → 'terceiro_paga_clinica'
+        $fc = $b['forma_cobranca'];
+        if ($fc === 'convenio_paga_clinica') $fc = 'terceiro_paga_clinica';
+        $tipo = $b['tipo'] ?? ($b['categoria'] === 'plano_saude' ? 'convenio' : ($b['categoria'] ?? 'outro'));
+
+        $stmt = $pdo->prepare(
+            'INSERT INTO condicoes_acesso
+                (clinica_id, tipo, nome, apelidos, codigo_link, forma_cobranca, exige_autorizacao,
+                 limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
+                 instrucoes_agente, encaminhamento)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $clinica_id,
+            $tipo,
+            trim($b['nome']),
+            $apelidos,
+            $b['codigo_link']            ?? null,
+            $fc,
+            isset($b['exige_autorizacao']) ? (int)(bool)$b['exige_autorizacao'] : 0,
+            $b['limite_sessoes_periodo'] ?? null,
+            $b['periodo_limite']         ?? null,
+            $b['prazo_pagamento_dias']   ?? null,
+            $b['instrucoes_agente']      ?? null,
+            $b['encaminhamento']         ?? 'agente',
+        ]);
+    } else {
+        $stmt = $pdo->prepare(
+            'INSERT INTO convenios
+                (clinica_id, nome, apelidos, codigo_link, categoria, forma_cobranca, exige_autorizacao,
+                 limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
+                 instrucoes_agente, encaminhamento)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $clinica_id,
+            trim($b['nome']),
+            $apelidos,
+            $b['codigo_link']            ?? null,
+            $b['categoria']              ?? 'outro',
+            $b['forma_cobranca'],
+            isset($b['exige_autorizacao']) ? (int)(bool)$b['exige_autorizacao'] : 0,
+            $b['limite_sessoes_periodo'] ?? null,
+            $b['periodo_limite']         ?? null,
+            $b['prazo_pagamento_dias']   ?? null,
+            $b['instrucoes_agente']      ?? null,
+            $b['encaminhamento']         ?? 'agente',
+        ]);
+    }
+
+    $new_id = $pdo->lastInsertId();
+    $novo   = $pdo->query("SELECT * FROM {$table} WHERE id = {$new_id}")->fetch();
     $novo['apelidos'] = $novo['apelidos'] ? json_decode($novo['apelidos'], true) : [];
-    auditar((string)$payload['sub'], 'criar', 'convenios', $id, null, $novo, $clinica_id);
+    auditar((string)$payload['sub'], 'criar', $table, $new_id, null, $novo, $clinica_id);
     json_ok($novo, 201);
 }
 

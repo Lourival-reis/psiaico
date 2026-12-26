@@ -97,6 +97,26 @@ function icone_svg(string $nome): string {
     </div>
   </div>
 
+  <?php if (APP_ENV === 'development'): ?>
+  <div style="
+    background: repeating-linear-gradient(
+      -45deg,
+      #f59e0b,
+      #f59e0b 6px,
+      #d97706 6px,
+      #d97706 12px
+    );
+    color:#1c1917;
+    font-size:.7rem;
+    font-weight:700;
+    letter-spacing:.08em;
+    text-align:center;
+    padding:4px 0;
+    text-transform:uppercase;
+    user-select:none;
+  ">⚙ Desenvolvimento</div>
+  <?php endif; ?>
+
   <nav class="sidebar-nav">
     <?php foreach ($itens as $item): ?>
 

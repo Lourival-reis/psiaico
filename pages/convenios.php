@@ -7,7 +7,7 @@ include __DIR__ . '/../components/layout.php';
 <div class="page-header">
   <div>
     <h1 class="page-title">Convênios</h1>
-    <p class="page-sub">Planos de saúde, plataformas e parcerias</p>
+    <p class="page-sub">Planos de saúde, plataformas e parcerias — valores e profissionais</p>
   </div>
   <div id="btn-novo-conv-wrap"></div>
 </div>
@@ -20,36 +20,34 @@ include __DIR__ . '/../components/layout.php';
           <th>Nome</th>
           <th>Categoria</th>
           <th>Cobrança</th>
-          <th>Autorização</th>
+          <th>Tipos com preço</th>
+          <th>Profissionais</th>
           <th>Status</th>
           <th></th>
         </tr>
       </thead>
       <tbody id="tbody-conv">
-        <tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Carregando…</td></tr>
+        <tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Carregando…</td></tr>
       </tbody>
     </table>
   </div>
 </div>
 
-<!-- Modal -->
+<!-- Modal Convênio -->
 <div class="modal-overlay" id="modal-conv">
-  <div class="modal" style="max-width:580px;">
+  <div class="modal" style="max-width:680px;">
     <div class="modal-header">
       <h2 class="modal-title" id="modal-conv-title">Novo Convênio</h2>
       <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-conv')">✕</button>
     </div>
     <form id="form-conv">
-      <div class="modal-body">
+      <div class="modal-body" style="max-height:75vh;overflow-y:auto;">
         <input type="hidden" id="conv-id">
+
+        <!-- Dados gerais -->
         <div class="form-group">
           <label class="form-label">Nome *</label>
           <input type="text" class="form-control" id="conv-nome" required>
-          <span class="form-error" id="error-nome"></span>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Código / Slug</label>
-          <input type="text" class="form-control" id="conv-codigo_link" placeholder="ex: amil, sulamerica">
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
           <div class="form-group">
@@ -69,7 +67,6 @@ include __DIR__ . '/../components/layout.php';
               <option value="coparticipacao">Coparticipação</option>
               <option value="pago_na_plataforma">Pago na plataforma</option>
             </select>
-            <span class="form-error" id="error-forma_cobranca"></span>
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
@@ -93,9 +90,42 @@ include __DIR__ . '/../components/layout.php';
         </div>
         <div class="form-group">
           <label class="form-label">Instruções para o Agente</label>
-          <textarea class="form-control" id="conv-instrucoes_agente" rows="3"></textarea>
+          <textarea class="form-control" id="conv-instrucoes_agente" rows="3"
+            placeholder="Ex.: paciente não paga copay; cobrar apenas R$30 de coparticipação…"></textarea>
+        </div>
+
+        <!-- ── Seção Preços (só em edição) ── -->
+        <div id="secao-precos" style="display:none;margin-top:1.5rem;">
+          <div style="border-top:1px solid var(--border);padding-top:1.25rem;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;">
+              <h3 style="font-size:.95rem;font-weight:600;margin:0;color:var(--text);">Preços por Tipo de Atendimento</h3>
+              <small style="color:var(--text-muted);">Valor 0,00 = não cobrado / a combinar</small>
+            </div>
+            <div id="tabela-precos-wrap">
+              <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+                <thead>
+                  <tr style="background:var(--surface-alt,#f7f7f7);">
+                    <th style="padding:6px 10px;text-align:left;color:var(--text-muted);font-weight:500;">Tipo</th>
+                    <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Paciente (R$)</th>
+                    <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Convênio (R$)</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-precos"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Seção Profissionais (só em edição) ── -->
+        <div id="secao-profissionais" style="display:none;margin-top:1.25rem;">
+          <div style="border-top:1px solid var(--border);padding-top:1.25rem;">
+            <h3 style="font-size:.95rem;font-weight:600;margin:0 0 .75rem;color:var(--text);">Profissionais que Atendem</h3>
+            <div id="lista-profissionais"
+                 style="display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;"></div>
+          </div>
         </div>
       </div>
+
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeModal('modal-conv')">Cancelar</button>
         <button type="submit" class="btn btn-primary">Salvar</button>
@@ -107,33 +137,43 @@ include __DIR__ . '/../components/layout.php';
 <?php
 $inline_js = <<<'JS'
 const CAT_LABELS = {
-  plano_saude: 'Plano de Saúde',
-  plataforma:  'Plataforma',
-  empresa:     'Empresa',
-  outro:       'Outro',
+  plano_saude:     'Plano de Saúde',
+  plataforma:      'Plataforma',
+  empresa:         'Empresa',
+  convenio:        'Convênio',
+  valor_acessivel: 'Val. Acessível',
+  particular:      'Particular',
+  especial:        'Especial',
+  outro:           'Outro',
 };
 const COB_LABELS = {
-  paciente_paga_clinica: 'Paciente → Clínica',
-  convenio_paga_clinica: 'Convênio → Clínica',
-  coparticipacao:        'Coparticipação',
-  pago_na_plataforma:    'Plataforma',
+  paciente_paga_clinica:   'Paciente → Clínica',
+  convenio_paga_clinica:   'Convênio → Clínica',
+  terceiro_paga_clinica:   'Terceiro → Clínica',
+  coparticipacao:          'Coparticipação',
+  pago_na_plataforma:      'Plataforma',
 };
 
+let _tipos        = [];   // cache de tipos_atendimento
+let _psicologas   = [];   // cache de profissionais
+
+// ── Carrega a lista ──────────────────────────────────────────────────────────
 async function carregarConv() {
   const r = await get('/convenios/index.php');
   if (!r?.ok) { toast('Erro ao carregar', 'error'); return; }
   const isAdmin = Auth.user?.perfil === 'admin';
-  const tbody = document.getElementById('tbody-conv');
+  const tbody   = document.getElementById('tbody-conv');
   if (!r.data.length) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">Nenhum convênio cadastrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Nenhum convênio cadastrado.</td></tr>';
     return;
   }
   tbody.innerHTML = r.data.map(c => `
     <tr>
       <td><strong>${c.nome}</strong>${c.codigo_link ? `<br><small style="color:var(--text-muted)">${c.codigo_link}</small>` : ''}</td>
-      <td><span class="badge badge-blue">${CAT_LABELS[c.categoria] || c.categoria}</span></td>
-      <td>${COB_LABELS[c.forma_cobranca] || c.forma_cobranca}</td>
-      <td>${c.exige_autorizacao ? '<span class="badge badge-yellow">Sim</span>' : '—'}</td>
+      <td><span class="badge badge-blue">${CAT_LABELS[c.categoria || c.tipo] || c.categoria || c.tipo || '—'}</span></td>
+      <td style="font-size:.82rem">${COB_LABELS[c.forma_cobranca] || c.forma_cobranca}</td>
+      <td style="color:var(--text-muted);font-size:.82rem">—</td>
+      <td style="color:var(--text-muted);font-size:.82rem">—</td>
       <td>${c.ativo ? '<span class="badge badge-green">Ativo</span>' : '<span class="badge badge-gray">Inativo</span>'}</td>
       <td>
         ${isAdmin ? `
@@ -145,23 +185,118 @@ async function carregarConv() {
   `).join('');
 }
 
+// ── Abre modal de edição ─────────────────────────────────────────────────────
 async function editarConv(id) {
-  const r = await get(`/convenios/item.php?id=${id}`);
-  if (!r?.ok) { toast('Erro', 'error'); return; }
-  const c = r.data;
-  document.getElementById('conv-id').value                  = c.id;
-  document.getElementById('conv-nome').value                = c.nome;
-  document.getElementById('conv-codigo_link').value         = c.codigo_link || '';
-  document.getElementById('conv-categoria').value           = c.categoria;
-  document.getElementById('conv-forma_cobranca').value      = c.forma_cobranca;
-  document.getElementById('conv-encaminhamento').value      = c.encaminhamento;
+  // Carrega dados do convênio (já inclui convenio_valores e psicologa_convenios)
+  const [rConv, rTipos, rPsis] = await Promise.all([
+    get(`/convenios/item.php?id=${id}`),
+    _tipos.length     ? Promise.resolve({ ok:true, data:_tipos })   : get('/tipos/index.php'),
+    _psicologas.length? Promise.resolve({ ok:true, data:_psicologas }) : get('/psicologas/index.php'),
+  ]);
+  if (!rConv?.ok) { toast('Erro ao carregar convênio', 'error'); return; }
+
+  if (rTipos?.ok)  _tipos      = rTipos.data;
+  if (rPsis?.ok)   _psicologas = rPsis.data;
+
+  const c = rConv.data;
+
+  // Campos básicos
+  document.getElementById('conv-id').value                   = c.id;
+  document.getElementById('conv-nome').value                 = c.nome;
+  document.getElementById('conv-categoria').value            = c.categoria || c.tipo || 'outro';
+  document.getElementById('conv-forma_cobranca').value       = c.forma_cobranca === 'terceiro_paga_clinica'
+      ? 'convenio_paga_clinica' : c.forma_cobranca;
+  document.getElementById('conv-encaminhamento').value       = c.encaminhamento || 'agente';
   document.getElementById('conv-prazo_pagamento_dias').value = c.prazo_pagamento_dias || '';
-  document.getElementById('conv-exige_autorizacao').checked = !!c.exige_autorizacao;
-  document.getElementById('conv-instrucoes_agente').value   = c.instrucoes_agente || '';
-  document.getElementById('modal-conv-title').textContent   = 'Editar Convênio';
+  document.getElementById('conv-exige_autorizacao').checked  = !!c.exige_autorizacao;
+  document.getElementById('conv-instrucoes_agente').value    = c.instrucoes_agente || '';
+  document.getElementById('modal-conv-title').textContent    = 'Editar Convênio';
+
+  // Seção Preços
+  _renderPrecos(c.convenio_valores || []);
+  document.getElementById('secao-precos').style.display = '';
+
+  // Seção Profissionais
+  _renderProfissionais(c.psicologa_convenios || []);
+  document.getElementById('secao-profissionais').style.display = '';
+
   openModal('modal-conv');
 }
 
+// ── Renderiza tabela de preços ───────────────────────────────────────────────
+function _renderPrecos(existentes) {
+  const mapPrecos = {};
+  existentes.forEach(v => { mapPrecos[v.tipo_id] = v; });
+
+  const tbody = document.getElementById('tbody-precos');
+  if (!_tipos.length) {
+    tbody.innerHTML = '<tr><td colspan="3" style="color:var(--text-muted);padding:8px 10px">Nenhum tipo de atendimento cadastrado.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = _tipos.map(t => {
+    const ex = mapPrecos[t.id] || {};
+    return `
+      <tr style="border-top:1px solid var(--border);">
+        <td style="padding:6px 10px;">${t.nome}</td>
+        <td style="padding:6px 10px;text-align:right;">
+          <input type="number" class="form-control"
+                 data-tipo="${t.id}" data-campo="vp"
+                 value="${fmtDecimal(ex.valor_paciente ?? 0)}"
+                 step="0.01" min="0" style="width:110px;text-align:right;padding:4px 8px;">
+        </td>
+        <td style="padding:6px 10px;text-align:right;">
+          <input type="number" class="form-control"
+                 data-tipo="${t.id}" data-campo="vc"
+                 value="${fmtDecimal(ex.valor_convenio ?? 0)}"
+                 step="0.01" min="0" style="width:110px;text-align:right;padding:4px 8px;">
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+// ── Renderiza checkboxes de profissionais ────────────────────────────────────
+function _renderProfissionais(vinculadas) {
+  const idsVinc = new Set(vinculadas.map(p => p.id));
+  const wrap    = document.getElementById('lista-profissionais');
+  if (!_psicologas.length) {
+    wrap.innerHTML = '<span style="color:var(--text-muted);font-size:.85rem">Nenhuma profissional cadastrada.</span>';
+    return;
+  }
+  wrap.innerHTML = _psicologas
+    .filter(p => p.ativo)
+    .map(p => `
+      <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.88rem;white-space:nowrap;">
+        <input type="checkbox" data-psi="${p.id}" ${idsVinc.has(p.id) ? 'checked' : ''}>
+        ${p.nome_exibicao}
+      </label>
+    `).join('');
+}
+
+function fmtDecimal(v) {
+  return parseFloat(v || 0).toFixed(2);
+}
+
+// ── Coleta preços da tabela ──────────────────────────────────────────────────
+function _coletarValores() {
+  return Array.from(document.querySelectorAll('#tbody-precos tr')).map(tr => {
+    const vp = tr.querySelector('[data-campo="vp"]');
+    const vc = tr.querySelector('[data-campo="vc"]');
+    if (!vp) return null;
+    return {
+      tipo_id:        parseInt(vp.dataset.tipo),
+      valor_paciente: parseFloat(vp.value) || 0,
+      valor_convenio: parseFloat(vc?.value) || 0,
+    };
+  }).filter(Boolean);
+}
+
+// ── Coleta IDs de profissionais marcadas ────────────────────────────────────
+function _coletarPsicologaIds() {
+  return Array.from(document.querySelectorAll('#lista-profissionais [data-psi]:checked'))
+    .map(el => parseInt(el.dataset.psi));
+}
+
+// ── Toggle ativo/inativo ─────────────────────────────────────────────────────
 async function toggleConv(id, ativo) {
   if (!confirmar(ativo ? 'Inativar este convênio?' : 'Ativar este convênio?')) return;
   const r = await put(`/convenios/item.php?id=${id}`, { ativo: !ativo });
@@ -169,12 +304,12 @@ async function toggleConv(id, ativo) {
   else toast(r?.message || 'Erro', 'error');
 }
 
+// ── Submit do formulário ─────────────────────────────────────────────────────
 document.getElementById('form-conv').addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = document.getElementById('conv-id').value;
   const body = {
     nome:                 document.getElementById('conv-nome').value,
-    codigo_link:          document.getElementById('conv-codigo_link').value || null,
     categoria:            document.getElementById('conv-categoria').value,
     forma_cobranca:       document.getElementById('conv-forma_cobranca').value,
     encaminhamento:       document.getElementById('conv-encaminhamento').value,
@@ -182,9 +317,20 @@ document.getElementById('form-conv').addEventListener('submit', async (e) => {
     exige_autorizacao:    document.getElementById('conv-exige_autorizacao').checked,
     instrucoes_agente:    document.getElementById('conv-instrucoes_agente').value || null,
   };
+
+  // Inclui preços e profissionais somente ao editar
+  if (id) {
+    const editandoPrecos = document.getElementById('secao-precos').style.display !== 'none';
+    if (editandoPrecos) {
+      body.valores       = _coletarValores();
+      body.psicologa_ids = _coletarPsicologaIds();
+    }
+  }
+
   const r = id
     ? await put(`/convenios/item.php?id=${id}`, body)
     : await post('/convenios/index.php', body);
+
   if (r?.ok) {
     toast(id ? 'Convênio atualizado!' : 'Convênio criado!', 'success');
     closeModal('modal-conv');
@@ -195,12 +341,15 @@ document.getElementById('form-conv').addEventListener('submit', async (e) => {
   }
 });
 
+// ── Botão "Novo Convênio" ────────────────────────────────────────────────────
 if (Auth.user?.perfil === 'admin') {
   document.getElementById('btn-novo-conv-wrap').innerHTML =
     `<button class="btn btn-primary" onclick="
       document.getElementById('conv-id').value='';
       document.getElementById('form-conv').reset();
       document.getElementById('modal-conv-title').textContent='Novo Convênio';
+      document.getElementById('secao-precos').style.display='none';
+      document.getElementById('secao-profissionais').style.display='none';
       openModal('modal-conv')
     ">+ Novo Convênio</button>`;
 }

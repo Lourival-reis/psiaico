@@ -167,11 +167,15 @@ function google_criar_evento(array $dados, int $clinica_id, PDO $pdo): ?array
     $cfg = google_config($clinica_id);
 
     if ($cfg['google_meet_enabled'] !== '1' && $cfg['google_meet_enabled'] !== 1) {
+        error_log('[Google Calendar] meet desabilitado — google_meet_enabled=' . var_export($cfg['google_meet_enabled'], true));
         return null;
     }
 
     $token = google_get_token($clinica_id, $pdo);
-    if (!$token) return null;
+    if (!$token) {
+        error_log('[Google Calendar] token nulo — client_id=' . (!empty($cfg['google_client_id']) ? 'ok' : 'vazio') . ' refresh=' . (!empty($cfg['google_refresh_token']) ? 'ok' : 'vazio'));
+        return null;
+    }
 
     $tz        = 'America/Sao_Paulo';
     $calendar  = $cfg['google_calendar_id'] ?: 'primary';
