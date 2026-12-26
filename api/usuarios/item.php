@@ -16,12 +16,15 @@ $clinica_id = clinica_id($payload);
 
 if (!$id) json_error('ID inválido.', 400);
 
-// ── Detectar nome da coluna: v2 usa psicologa_referencia_id, v1 usa psicologa_id
-$psi_col = 'psicologa_id';
-try {
-    $pdo->query('SELECT psicologa_referencia_id FROM usuarios LIMIT 0');
-    $psi_col = 'psicologa_referencia_id';
-} catch (Throwable $e) {}
+// ── Detectar nome da coluna de vínculo com psicóloga ────────────────────────
+$psi_col = 'NULL'; // fallback: coluna não existe
+foreach (['psicologa_id', 'psicologa_referencia_id'] as $_c) {
+    try {
+        $pdo->query("SELECT {$_c} FROM usuarios LIMIT 0");
+        $psi_col = $_c;
+        break;
+    } catch (Throwable $e) {}
+}
 
 $stmt = $pdo->prepare(
     "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
@@ -61,7 +64,7 @@ if ($method === 'PUT') {
         $campos[] = 'perfil = ?';
         $params[] = $b['perfil'];
     }
-    if (array_key_exists('psicologa_id', $b)) {
+    if (array_key_exists('psicologa_id', $b) && $psi_col !== 'NULL') {
         $campos[] = "{$psi_col} = ?";
         $params[] = $b['psicologa_id'] ? (int)$b['psicologa_id'] : null;
     }

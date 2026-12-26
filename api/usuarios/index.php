@@ -13,12 +13,15 @@ $method     = $_SERVER['REQUEST_METHOD'];
 $pdo        = db();
 $clinica_id = clinica_id($payload);
 
-// ── Detectar nome da coluna: v2 usa psicologa_referencia_id, v1 usa psicologa_id
-$psi_col = 'psicologa_id';
-try {
-    $pdo->query('SELECT psicologa_referencia_id FROM usuarios LIMIT 0');
-    $psi_col = 'psicologa_referencia_id';
-} catch (Throwable $e) {}
+// ── Detectar nome da coluna de vínculo com psicóloga ────────────────────────
+$psi_col = 'NULL'; // fallback: coluna não existe
+foreach (['psicologa_id', 'psicologa_referencia_id'] as $_c) {
+    try {
+        $pdo->query("SELECT {$_c} FROM usuarios LIMIT 0");
+        $psi_col = $_c;
+        break;
+    } catch (Throwable $e) {}
+}
 
 if ($method === 'GET') {
     try {
@@ -53,18 +56,32 @@ if ($method === 'POST') {
 
     $hash = password_hash($b['senha'], PASSWORD_BCRYPT);
     try {
-        $stmt = $pdo->prepare(
-            "INSERT INTO usuarios (clinica_id, nome, email, senha_hash, perfil, {$psi_col})
-             VALUES (?, ?, ?, ?, ?, ?)"
-        );
-        $stmt->execute([
-            $clinica_id,
-            trim($b['nome']),
-            trim($b['email']),
-            $hash,
-            $b['perfil'],
-            !empty($b['psicologa_id']) ? (int)$b['psicologa_id'] : null,
-        ]);
+        if ($psi_col !== 'NULL') {
+            $stmt = $pdo->prepare(
+                "INSERT INTO usuarios (clinica_id, nome, email, senha_hash, perfil, {$psi_col})
+                 VALUES (?, ?, ?, ?, ?, ?)"
+            );
+            $stmt->execute([
+                $clinica_id,
+                trim($b['nome']),
+                trim($b['email']),
+                $hash,
+                $b['perfil'],
+                !empty($b['psicologa_id']) ? (int)$b['psicologa_id'] : null,
+            ]);
+        } else {
+            $stmt = $pdo->prepare(
+                'INSERT INTO usuarios (clinica_id, nome, email, senha_hash, perfil)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $clinica_id,
+                trim($b['nome']),
+                trim($b['email']),
+                $hash,
+                $b['perfil'],
+            ]);
+        }
         $newId = $pdo->lastInsertId();
         $novo  = $pdo->query(
             "SELECT id, nome, email, perfil, {$psi_col} AS psicologa_id, ativo, criado_em
