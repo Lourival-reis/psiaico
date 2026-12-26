@@ -20,7 +20,7 @@ include __DIR__ . '/../components/layout.php';
           <th>Nome</th>
           <th>Duração</th>
           <th>Intervalo</th>
-          <th>Valor Padrão</th>
+          <th>Valor Particular</th>
           <th>Flags</th>
           <th>Status</th>
           <th></th>
@@ -60,7 +60,7 @@ include __DIR__ . '/../components/layout.php';
           </div>
         </div>
         <div class="form-group">
-          <label class="form-label">Valor Padrão (R$)</label>
+          <label class="form-label">Valor Particular / sem convênio (R$)</label>
           <input type="number" class="form-control" id="tipo-valor_padrao" min="0" step="0.01" value="0">
         </div>
         <div class="form-group" style="display:flex;flex-direction:column;gap:.5rem;">
