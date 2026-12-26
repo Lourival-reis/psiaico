@@ -80,17 +80,6 @@ function _wa_claude_loop(
 
         $stop = $resp['stop_reason'] ?? 'end_turn';
 
-        // Log detalhado do que Claude retornou
-        _wa_log_agent('claude_resp', [
-            'rodada'      => $rodada,
-            'stop_reason' => $stop,
-            'content'     => array_map(fn($b) => [
-                'type' => $b['type'] ?? '?',
-                'name' => $b['name'] ?? null,
-                'text' => isset($b['text']) ? substr($b['text'], 0, 120) : null,
-            ], $resp['content'] ?? []),
-        ]);
-
         // Resposta final em texto
         if ($stop === 'end_turn') {
             $texto = '';
@@ -409,15 +398,20 @@ AÇÃO IMEDIATA — siga esta sequência sem desvio:
 PROIBIDO: fazer perguntas sobre data, hora ou modalidade ANTES de chamar buscar_tipos_atendimento.
 
 CONSULTA DE SESSÕES (regra obrigatória):
-- Sempre que o paciente perguntar sobre sessões agendadas, próxima consulta, "qual dia estou agendado", "tenho sessão", data/hora ou qualquer detalhe de agendamento: chame APENAS buscar_sessoes_paciente e use SOMENTE os dados retornados.
-- NUNCA chame buscar_horarios_disponiveis para consultar sessões existentes — essa ferramenta busca horários livres para NOVOS agendamentos, não sessões já marcadas.
-- Nunca responda com data ou hora que esteja apenas no histórico da conversa.
+GATILHO: paciente pergunta sobre sessões agendadas, próxima consulta, "qual dia estou", "tenho sessão", "meus agendamentos".
+AÇÃO IMEDIATA: chame buscar_sessoes_paciente AGORA e use SOMENTE os dados retornados.
+PROIBIDO: responder com data ou hora que esteja apenas no histórico da conversa.
 
 FLUXO DE CANCELAMENTO (regra obrigatória):
-- Quando o paciente pedir cancelamento: chame buscar_sessoes_paciente → liste as sessões futuras → pergunte qual deseja cancelar → chame cancelar_sessao com o id confirmado.
-- NUNCA chame buscar_horarios_disponiveis durante um cancelamento — isso é exclusivo do fluxo de agendamento.
-- NUNCA ofereça novos horários automaticamente após cancelar — só o faça se o paciente pedir explicitamente.
-- Após cancelar com sucesso, confirme apenas o cancelamento usando os dados retornados pela ferramenta.
+GATILHO: paciente menciona "cancelar", "cancele", "desmarcar", "não posso ir" ou similar.
+AÇÃO IMEDIATA — siga esta sequência sem desvio:
+  1. Chame buscar_sessoes_paciente AGORA para listar as sessões futuras reais.
+  2. Se o paciente já identificou qual sessão cancelar (data/hora): confirme com ele qual é e peça o motivo.
+     Se não identificou: apresente a lista e pergunte qual deseja cancelar.
+  3. Quando tiver o sessao_id e o motivo: chame cancelar_sessao IMEDIATAMENTE.
+  4. Confirme o cancelamento usando SOMENTE os dados retornados pela ferramenta.
+PROIBIDO: dizer "cancelado", "sessão cancelada" ou qualquer confirmação sem ter chamado cancelar_sessao e recebido sucesso: true.
+PROIBIDO: usar sessao_id baseado no histórico da conversa — sempre obtenha via buscar_sessoes_paciente.
 
 REGRAS GERAIS:
 - Use sempre as ferramentas para buscar dados reais — nunca invente informações.
