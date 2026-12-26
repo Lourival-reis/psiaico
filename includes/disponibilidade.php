@@ -61,7 +61,25 @@ function buscar_horarios(
     );
     $tipo->execute([$tipo_id]);
     $tipo = $tipo->fetch();
-    if (!$tipo) return [];
+
+    if (!$tipo) {
+        // Fallback: busca duração direto no servico (via formato_etapas sem depender de ofertas)
+        $tipoFb = $pdo->prepare(
+            'SELECT fe.duracao_min, fe.intervalo_apos_min
+             FROM formato_etapas fe
+             JOIN formatos fm ON fm.id = fe.formato_id
+             JOIN ofertas of3 ON of3.formato_id = fm.id AND of3.ativo = 1
+             WHERE of3.servico_id = ? AND fe.ordem = 1
+             LIMIT 1'
+        );
+        $tipoFb->execute([$tipo_id]);
+        $tipo = $tipoFb->fetch();
+    }
+
+    // Último fallback: 50 min / 10 min de intervalo (padrão do sistema)
+    if (!$tipo) {
+        $tipo = ['duracao_min' => 50, 'intervalo_apos_min' => 10];
+    }
 
     $duracao_min   = (int)$tipo['duracao_min'];
     $intervalo_min = (int)$tipo['intervalo_apos_min'];

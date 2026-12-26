@@ -347,9 +347,10 @@ IDENTIFICAÇÃO DO PACIENTE:
    - Paciente cadastrado SEM profissional vinculada: cumprimente pelo nome, apresente-se e liste as profissionais disponíveis para ele escolher (use buscar_profissionais com o perfil do paciente).
 
 FLUXO DE AGENDAMENTO:
-- Identifique o paciente (buscar_paciente_por_telefone) → defina convênio → se novo, registre (registrar_paciente) → busque horários → confirme com o paciente → chame criar_agendamento → informe o paciente com os dados retornados pela ferramenta.
+- Identifique o paciente (buscar_paciente_por_telefone) → defina convênio → se novo, registre (registrar_paciente) → busque horários → apresente as opções → aguarde o paciente escolher → chame criar_agendamento → informe o paciente com os dados retornados pela ferramenta.
 - O campo "inicio" enviado para criar_agendamento deve ser EXATAMENTE o valor do campo "inicio" retornado por buscar_horarios_disponiveis — nunca recalcule nem altere.
-- Nunca reutilize tipo_id, psicologa_id ou paciente_id armazenados em mensagens anteriores — sempre use os valores obtidos pelas ferramentas na mesma interação.
+- CONFIRMAÇÃO DE HORÁRIO: quando o paciente confirmar ou escolher um horário que você já apresentou nesta conversa, chame criar_agendamento IMEDIATAMENTE com o "inicio" exato que foi exibido. Não busque horários novamente, não peça confirmação adicional.
+- IDs (paciente_id, psicologa_id, tipo_id): use os valores obtidos pelas ferramentas nesta conversa (disponíveis no histórico). Nunca invente IDs — se não tiver certeza, chame a ferramenta correspondente para buscá-los.
 - Ao listar profissionais: sempre chame buscar_profissionais passando o público adequado ao paciente (adulto por padrão, ou adolescente/infantil/casal conforme o contexto) e o genero_paciente vindo do cadastro do paciente. Só mostre profissionais que atendem aquele perfil.
 - Se o paciente já tiver profissional vinculada, use-a diretamente sem listar outras.
 - Nunca indique uma profissional para um paciente cujo gênero ou público ela não atende.
@@ -768,7 +769,7 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
     }
 
     $inicio = $data_inicio ?? date('Y-m-d');
-    $fim    = $data_fim ?? ($data_inicio ? $data_inicio : date('Y-m-d', strtotime('+14 days')));
+    $fim    = $data_fim ?? date('Y-m-d', strtotime($inicio . ' +14 days'));
     $max    = 3;
 
     _wa_log_agent('buscar_horarios', ['psicologa_id' => $psicologa_id, 'tipo_id' => $tipo_id, 'modalidade' => $modalidade, 'inicio' => $inicio, 'fim' => $fim]);
@@ -777,9 +778,9 @@ function _ft_buscar_horarios(int $psicologa_id, int $tipo_id, string $modalidade
 
     _wa_log_agent('buscar_horarios resultado', ['slots' => count($slots)]);
 
-    if (empty($slots) && !$data_inicio && !$data_fim) {
-        // Sem slots nos próximos 14 dias — tenta ampliar para 60 dias antes de desistir
-        $fim_ampliado = date('Y-m-d', strtotime('+60 days'));
+    if (empty($slots)) {
+        // Sem slots no intervalo inicial — tenta ampliar para 60 dias antes de desistir
+        $fim_ampliado = date('Y-m-d', strtotime($inicio . ' +60 days'));
         $slots = buscar_horarios($psicologa_id, $tipo_id, $modalidade, $inicio, $fim_ampliado, null, null, [], 3, $clinica_id);
         _wa_log_agent('buscar_horarios ampliado 60d', ['slots' => count($slots)]);
     }
