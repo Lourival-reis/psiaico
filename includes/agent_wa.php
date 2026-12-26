@@ -80,6 +80,17 @@ function _wa_claude_loop(
 
         $stop = $resp['stop_reason'] ?? 'end_turn';
 
+        // Log detalhado do que Claude retornou
+        _wa_log_agent('claude_resp', [
+            'rodada'      => $rodada,
+            'stop_reason' => $stop,
+            'content'     => array_map(fn($b) => [
+                'type' => $b['type'] ?? '?',
+                'name' => $b['name'] ?? null,
+                'text' => isset($b['text']) ? substr($b['text'], 0, 120) : null,
+            ], $resp['content'] ?? []),
+        ]);
+
         // Resposta final em texto
         if ($stop === 'end_turn') {
             $texto = '';
