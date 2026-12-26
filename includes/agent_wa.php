@@ -73,14 +73,15 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
 
     $system = _wa_system_prompt($conversa['contexto'] ?? [], $clinica_id, $telefone, $nova_conversa);
 
-    ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id] =
+    ['texto' => $resposta, 'contexto' => $novo_ctx, 'paciente_id' => $pac_id, 'messages' => $full_messages] =
         _wa_claude_loop($historico, $system, $conversa['contexto'] ?? [], $clinica_id, $pdo, $telefone);
 
-    // Mantém apenas texto no histórico (não tool_use/result) — mais limpo
-    $historico[] = ['role' => 'assistant', 'content' => $resposta];
-    $historico   = array_slice($historico, -20); // últimas 10 trocas
+    // Salva histórico completo (incluindo tool_use/tool_result) para que Claude
+    // tenha acesso a sessao_id e outros dados nas próximas rodadas.
+    // Limita a 30 entradas para não exceder o contexto.
+    $historico_salvar = array_slice($full_messages, -30);
 
-    _wa_salvar_conversa($telefone, $clinica_id, $historico, $novo_ctx, $pac_id, $pdo);
+    _wa_salvar_conversa($telefone, $clinica_id, $historico_salvar, $novo_ctx, $pac_id, $pdo);
 
     return $resposta;
 }
@@ -107,6 +108,7 @@ function _wa_claude_loop(
                 'texto'       => 'Desculpe, estou com dificuldades técnicas no momento. Por favor, tente novamente em alguns instantes. 🙏',
                 'contexto'    => $contexto_atual,
                 'paciente_id' => $paciente_id,
+                'messages'    => $messages,
             ];
         }
 
@@ -120,11 +122,15 @@ function _wa_claude_loop(
             }
             $texto = trim($texto) ?: 'Como posso ajudar?';
 
+            // Adiciona a resposta final ao messages para ser salva no histórico
+            $messages[] = ['role' => 'assistant', 'content' => $resp['content']];
+
             _wa_log_agent('loop fim', ['rodada' => $rodada]);
             return [
                 'texto'       => $texto,
                 'contexto'    => $contexto_atual,
                 'paciente_id' => $paciente_id,
+                'messages'    => $messages,
             ];
         }
 
@@ -172,6 +178,7 @@ function _wa_claude_loop(
         'texto'       => 'Desculpe, não consegui processar sua solicitação. Tente novamente.',
         'contexto'    => $contexto_atual,
         'paciente_id' => $paciente_id,
+        'messages'    => $messages,
     ];
 }
 
