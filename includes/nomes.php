@@ -114,6 +114,7 @@ function paciente_para_painel(array $paciente, string $perfil): array {
         'data_nascimento'      => $paciente['data_nascimento'],
         'cidade'               => $paciente['cidade'],
         'uf'                   => $paciente['uf'],
+        'pais'                 => $paciente['pais'] ?? 'Brasil',
         'psicologa_id'         => $psicologa_id,
         'convenio_id'          => $paciente['convenio_id'] ?? null,
         'convenio_nome'        => $paciente['convenio_nome'] ?? null,
