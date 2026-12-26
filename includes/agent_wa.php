@@ -39,15 +39,30 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     $historico   = $historico_anterior;
     $historico[] = ['role' => 'user', 'content' => $texto];
 
-    // Pré-executa ferramentas críticas quando o modelo costuma ignorar o GATILHO:
-    // cancela/consulta sessões — injeta buscar_sessoes no histórico antes do Claude,
-    // garantindo que ele sempre tenha sessao_id real para chamar cancelar_sessao.
+    // Pré-executa ferramentas críticas para cancelamento / consulta de sessões.
+    // Resolve o paciente pelo telefone se ainda não estiver no contexto, garantindo
+    // que o pre_exec dispare mesmo na primeira mensagem onde paciente_id é null.
     $paciente_id_ctx = $conversa['contexto']['paciente_id'] ?? null;
-    if ($paciente_id_ctx) {
-        $texto_lower = mb_strtolower($texto, 'UTF-8');
-        $intent_cancelar = (bool) preg_match('/cancel|desmark|desmarca/u', $texto_lower);
-        $intent_sessoes  = (bool) preg_match('/horário|horario|agendad|sessão|sessao|consulta|próxim|proxim|marcad/u', $texto_lower);
-        if ($intent_cancelar || $intent_sessoes) {
+    $texto_lower     = mb_strtolower($texto, 'UTF-8');
+    $intent_cancelar = (bool) preg_match('/cancel|desmark|desmarca|remarc|altere? .*hor|troc.*hor/u', $texto_lower);
+    $intent_sessoes  = (bool) preg_match('/horário|horario|agendad|sessão|sessao|consulta|próxim|proxim|marcad/u', $texto_lower);
+
+    if (($intent_cancelar || $intent_sessoes)) {
+        // Se paciente ainda não está no contexto, resolve pelo telefone agora
+        if (!$paciente_id_ctx) {
+            $pac_fast = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+            if (!empty($pac_fast['paciente_id'])) {
+                $paciente_id_ctx = (int)$pac_fast['paciente_id'];
+                // Atualiza contexto in-memory para o loop e para pre_exec
+                $conversa['contexto']['paciente_id'] = $paciente_id_ctx;
+                if (!empty($pac_fast['psicologa_id'])) {
+                    $conversa['contexto']['psicologa_id'] = (int)$pac_fast['psicologa_id'];
+                }
+                _wa_log_agent('pre_exec resolveu_paciente', ['paciente_id' => $paciente_id_ctx]);
+            }
+        }
+
+        if ($paciente_id_ctx) {
             $res_sessoes = _ft_buscar_sessoes($paciente_id_ctx, $clinica_id, $pdo);
             $tool_id = 'pre_' . bin2hex(random_bytes(8));
             $historico[] = [
@@ -442,15 +457,25 @@ AÇÃO IMEDIATA: chame buscar_sessoes_paciente AGORA e use SOMENTE os dados reto
 PROIBIDO: responder com data ou hora que esteja apenas no histórico da conversa.
 
 FLUXO DE CANCELAMENTO (regra obrigatória):
-GATILHO: paciente menciona "cancelar", "cancele", "desmarcar", "não posso ir" ou similar.
+GATILHO: paciente menciona "cancelar", "cancele", "desmarcar", "não posso ir", "remarcar", "alterar horário", "trocar horário" ou similar.
 AÇÃO IMEDIATA — siga esta sequência sem desvio:
-  1. Chame buscar_sessoes_paciente AGORA para listar as sessões futuras reais.
-  2. Se o paciente já identificou qual sessão cancelar (data/hora): confirme com ele qual é e peça o motivo.
-     Se não identificou: apresente a lista e pergunte qual deseja cancelar.
-  3. Quando tiver o sessao_id e o motivo: chame cancelar_sessao IMEDIATAMENTE.
+  1. Chame buscar_sessoes_paciente AGORA (os dados já estarão disponíveis no histórico desta mensagem).
+  2. Se o paciente já identificou qual sessão cancelar (data/hora): chame cancelar_sessao IMEDIATAMENTE com o sessao_id correspondente.
+     Se há ambiguidade (mais de uma sessão e paciente não especificou): apresente a lista e pergunte qual.
+  3. Use o motivo informado pelo paciente; se não houver motivo, use "Cancelado pelo paciente via WhatsApp".
   4. Confirme o cancelamento usando SOMENTE os dados retornados pela ferramenta.
 PROIBIDO: dizer "cancelado", "sessão cancelada" ou qualquer confirmação sem ter chamado cancelar_sessao e recebido sucesso: true.
-PROIBIDO: usar sessao_id baseado no histórico da conversa — sempre obtenha via buscar_sessoes_paciente.
+PROIBIDO: pedir motivo antes de cancelar — cancele imediatamente, motivo é secundário.
+IMPORTANTE: os dados de buscar_sessoes_paciente já estão injetados no histórico desta mensagem — use o sessao_id diretamente.
+
+FLUXO DE REMARCAÇÃO (alterar horário):
+GATILHO: paciente pede para "alterar", "remarcar", "trocar" um horário existente.
+AÇÃO IMEDIATA:
+  1. Chame buscar_sessoes_paciente para identificar qual sessão remarcar.
+  2. Chame cancelar_sessao na sessão atual.
+  3. Chame buscar_horarios para buscar o novo horário pedido.
+  4. Apresente os horários disponíveis ao paciente e aguarde confirmação.
+  5. Após confirmação: chame criar_agendamento com o novo horário.
 
 REGRAS GERAIS:
 - Use sempre as ferramentas para buscar dados reais — nunca invente informações.
@@ -657,7 +682,12 @@ function _wa_executar_ferramenta(
                 $pac_res = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
                 $pac_id_sessoes = (int)($pac_res['paciente_id'] ?? 0);
             }
-            return _ft_buscar_sessoes($pac_id_sessoes, $clinica_id, $pdo);
+            $res_sessoes_tool = _ft_buscar_sessoes($pac_id_sessoes, $clinica_id, $pdo);
+            // Propaga paciente_id para o contexto, para que cancelar_sessao funcione em seguida
+            if ($pac_id_sessoes && empty($contexto['paciente_id'])) {
+                $res_sessoes_tool['_contexto'] = ['paciente_id' => $pac_id_sessoes];
+            }
+            return $res_sessoes_tool;
         }
 
         case 'cancelar_sessao': {
