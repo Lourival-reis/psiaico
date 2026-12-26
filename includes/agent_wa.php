@@ -44,7 +44,7 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     // que o pre_exec dispare mesmo na primeira mensagem onde paciente_id é null.
     $paciente_id_ctx = $conversa['contexto']['paciente_id'] ?? null;
     $texto_lower     = mb_strtolower($texto, 'UTF-8');
-    $intent_cancelar = (bool) preg_match('/cancel|desmark|desmarca|remarc|altere? .*hor|troc.*hor/u', $texto_lower);
+    $intent_cancelar = (bool) preg_match('/cancel|desmark|desmarca|remarc|alter\w*|troc.*hor/u', $texto_lower);
     $intent_sessoes  = (bool) preg_match('/horário|horario|agendad|sessão|sessao|consulta|próxim|proxim|marcad/u', $texto_lower);
 
     if (($intent_cancelar || $intent_sessoes)) {
@@ -93,8 +93,8 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
 
     // Salva histórico completo (incluindo tool_use/tool_result) para que Claude
     // tenha acesso a sessao_id e outros dados nas próximas rodadas.
-    // Limita a 30 entradas para não exceder o contexto.
-    $historico_salvar = array_slice($full_messages, -30);
+    // Limita e sanitiza para não enviar tool_result órfão na próxima chamada.
+    $historico_salvar = _wa_sanitizar_historico(array_slice($full_messages, -30));
 
     _wa_salvar_conversa($telefone, $clinica_id, $historico_salvar, $novo_ctx, $pac_id, $pdo);
 
@@ -1454,6 +1454,73 @@ function _ft_cancelar_sessao(int $sessao_id, string $motivo, int $clinica_id, PD
 
 // ── Gestão de conversa ────────────────────────────────────────────────────────
 
+/**
+ * Sanitiza o histórico antes de salvar ou enviar à API do Claude.
+ *
+ * Problemas corrigidos:
+ * 1. array_slice(-30) pode cortar um par tool_use/tool_result no meio, deixando
+ *    um tool_result sem tool_use na posição 0 → HTTP 400 "unexpected tool_use_id".
+ * 2. Histórico terminando com assistant{tool_use sem text} → loop sem fim na próxima chamada.
+ *
+ * Estratégia: avança o início até o primeiro user message com texto simples (não tool_result).
+ * Remove do fim qualquer assistant com tool_use órfão e user tool_result sem par.
+ */
+function _wa_sanitizar_historico(array $messages): array {
+    if (empty($messages)) return [];
+
+    // ── Corrige o início ────────────────────────────────────────────────────
+    // Avança até o primeiro user message que NÃO seja só tool_result
+    $start = 0;
+    for ($i = 0; $i < count($messages); $i++) {
+        $role    = $messages[$i]['role']    ?? '';
+        $content = $messages[$i]['content'] ?? '';
+        if ($role !== 'user') continue;
+
+        if (is_string($content)) { $start = $i; break; } // texto puro ✓
+
+        if (is_array($content)) {
+            $so_tool_result = true;
+            foreach ($content as $b) {
+                if (($b['type'] ?? '') !== 'tool_result') { $so_tool_result = false; break; }
+            }
+            if (!$so_tool_result || empty($content)) { $start = $i; break; }
+        }
+    }
+    $messages = array_values(array_slice($messages, $start));
+
+    // ── Corrige o fim ───────────────────────────────────────────────────────
+    // Remove assistant{só tool_use} no final (sem tool_result par)
+    while (!empty($messages)) {
+        $last    = $messages[count($messages) - 1];
+        $role    = $last['role']    ?? '';
+        $content = $last['content'] ?? '';
+        if ($role !== 'assistant' || !is_array($content)) break;
+
+        $has_tu = false; $has_txt = false;
+        foreach ($content as $b) {
+            if (($b['type'] ?? '') === 'tool_use') $has_tu  = true;
+            if (($b['type'] ?? '') === 'text')     $has_txt = true;
+        }
+        if ($has_tu && !$has_txt) { array_pop($messages); } else { break; }
+    }
+
+    // Remove user{só tool_result} no final após limpeza acima
+    while (!empty($messages)) {
+        $last    = $messages[count($messages) - 1];
+        $role    = $last['role']    ?? '';
+        $content = $last['content'] ?? '';
+        if ($role !== 'user' || !is_array($content)) break;
+
+        $so_tr = true;
+        foreach ($content as $b) {
+            if (($b['type'] ?? '') !== 'tool_result') { $so_tr = false; break; }
+        }
+        if ($so_tr && !empty($content)) { array_pop($messages); } else { break; }
+    }
+
+    return $messages;
+}
+
 function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): array {
     // Tenta o número canônico primeiro; se não encontrar, tenta a variação com/sem o 9 extra
     $tel_alt = null;
@@ -1483,6 +1550,9 @@ function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): arr
     $historico   = ($row['historico'] ?? null) ? json_decode($row['historico'], true) : [];
     $contexto    = ($row['contexto']  ?? null) ? json_decode($row['contexto'],  true) : [];
     $paciente_id = $row['paciente_id'] ? (int)$row['paciente_id'] : null;
+
+    // Sanitiza o histórico carregado: remove blocos órfãos que causam HTTP 400 na API
+    $historico = _wa_sanitizar_historico($historico ?: []);
 
     // Encerra conversa por inatividade (>12h): limpa histórico mas preserva contexto do paciente
     if (!empty($row['atualizado_em']) && !empty($historico)) {
