@@ -115,7 +115,7 @@ include __DIR__ . '/../components/layout.php';
             <input type="text" class="form-control" id="pac-cpf" placeholder="000.000.000-00">
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:end;">
+        <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:1rem;align-items:end;">
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label">Cidade</label>
             <input type="text" class="form-control" id="pac-cidade" placeholder="Ex.: São Paulo">
@@ -128,6 +128,10 @@ include __DIR__ . '/../components/layout.php';
               <option value="<?= $uf ?>"><?= $uf ?></option>
               <?php endforeach; ?>
             </select>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label">País</label>
+            <input type="text" class="form-control" id="pac-pais" placeholder="Brasil" value="Brasil">
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem;">
@@ -350,6 +354,7 @@ async function editarPac(id) {
   document.getElementById('pac-cpf').value               = p.cpf || '';
   document.getElementById('pac-cidade').value            = p.cidade || '';
   document.getElementById('pac-uf').value                = p.uf || '';
+  document.getElementById('pac-pais').value              = p.pais  || 'Brasil';
   document.getElementById('pac-psicologa_id').value      = p.psicologa_id || '';
   document.getElementById('pac-convenio_id').value       = p.convenio_id  || '';
   document.getElementById('pac-responsavel_nome').value  = p.responsavel_nome || '';
@@ -495,6 +500,7 @@ function abrirModalNovo() {
   document.getElementById('btn-remover-foto').style.display = 'none';
   // Pré-preenche com defaults da clínica
   document.getElementById('pac-cod_pais').value = cfgClinica.fone_cod_pais_padrao || '55';
+  document.getElementById('pac-pais').value     = 'Brasil';
   openModal('modal-pac');
 }
 
@@ -541,6 +547,7 @@ document.getElementById('form-pac').addEventListener('submit', async (e) => {
     cpf:                 document.getElementById('pac-cpf').value || null,
     cidade:              document.getElementById('pac-cidade').value || null,
     uf:                  document.getElementById('pac-uf').value || null,
+    pais:                document.getElementById('pac-pais').value || 'Brasil',
     psicologa_id:        document.getElementById('pac-psicologa_id').value || null,
     convenio_id:         document.getElementById('pac-convenio_id').value  || null,
     responsavel_nome:    document.getElementById('pac-responsavel_nome').value || null,

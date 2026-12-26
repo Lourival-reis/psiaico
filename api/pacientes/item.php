@@ -70,7 +70,7 @@ if ($method === 'PUT') {
         'nome_social', 'apelido', 'telefone_whatsapp', 'email',
         'data_nascimento', 'pronomes', 'psicologa_id',
         'responsavel_nome', 'responsavel_telefone',
-        'ativo', 'cidade', 'uf'
+        'ativo', 'cidade', 'uf', 'pais'
     ];
     $permitidos_admin = ['nome_registro', 'cpf'];
 

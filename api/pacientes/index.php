@@ -72,8 +72,8 @@ if ($method === 'POST') {
                  telefone_e164, email, data_nascimento, genero, pronomes,
                  cpf_crypt, psicologa_referencia_id,
                  responsavel_nome, responsavel_telefone_e164,
-                 cidade, uf, consentimento_lgpd_em)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+                 cidade, uf, pais, consentimento_lgpd_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
         );
         $stmt->execute([
             $clinica_id,
@@ -93,6 +93,7 @@ if ($method === 'POST') {
                 : null,
             $b['cidade']               ?? null,
             $b['uf']                   ?? null,
+            $b['pais']                 ?? 'Brasil',
         ]);
         $id = (int)$pdo->lastInsertId();
 
