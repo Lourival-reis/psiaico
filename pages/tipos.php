@@ -1,13 +1,13 @@
 <?php
-$titulo       = 'Tipos de Atendimento';
+$titulo       = 'Serviços / Modalidades';
 $pagina_atual = 'tipos';
 include __DIR__ . '/../components/layout.php';
 ?>
 
 <div class="page-header">
   <div>
-    <h1 class="page-title">Tipos de Atendimento</h1>
-    <p class="page-sub">Modalidades e configurações de sessões</p>
+    <h1 class="page-title">Serviços / Modalidades</h1>
+    <p class="page-sub">Tipos de atendimento e configurações de sessões</p>
   </div>
   <div id="btn-novo-tipo-wrap"></div>
 </div>

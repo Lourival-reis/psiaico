@@ -34,7 +34,7 @@ $menus = [
         ['label' => 'Usuários',     'href' => 'usuarios',    'icon' => 'lock'],
         ['group' => true, 'label' => 'Tabelas Auxiliares', 'icon' => 'grid', 'children' => [
             ['label' => 'Salas',        'href' => 'salas',      'icon' => 'grid'],
-            ['label' => 'Tipos Atend.', 'href' => 'tipos',      'icon' => 'tag'],
+            ['label' => 'Serviços (Modalidades)', 'href' => 'tipos', 'icon' => 'tag'],
             ['label' => 'Convênios',    'href' => 'convenios',  'icon' => 'shield'],
             ['label' => 'Abordagens',   'href' => 'abordagens', 'icon' => 'book-open'],
             ['label' => 'Feriados',     'href' => 'feriados',   'icon' => 'sun'],
