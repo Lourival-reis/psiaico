@@ -45,7 +45,7 @@ if ($method === 'GET') {
     }
 
     if ($busca !== '') {
-        $where[]          = '(p.nome LIKE :busca OR wc.telefone LIKE :busca2)';
+        $where[]          = '(COALESCE(p.nome_registro, p.nome) LIKE :busca OR wc.telefone LIKE :busca2)';
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
     }
@@ -69,7 +69,7 @@ if ($method === 'GET') {
           wc.ultima_msg_resumo,
           wc.atualizado_em,
           wc.criado_em,
-          COALESCE(p.nome, wc.telefone) AS nome,
+          COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
           e.slug   AS etapa_slug,
           e.nome   AS etapa_nome,
           e.cor    AS etapa_cor
@@ -92,7 +92,7 @@ if ($method === 'GET') {
                     NULL AS crm_etapa_id, 0 AS ia_pausada,
                     NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
                     wc.atualizado_em, wc.criado_em,
-                    COALESCE(p.nome, wc.telefone) AS nome,
+                    COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
                     NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
              FROM whatsapp_conversas wc
              LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id

@@ -22,7 +22,7 @@ if (!$id) json_error('ID inválido.', 400);
 
 // Busca a conversa
 $stmt = $pdo->prepare(
-    "SELECT wc.*, COALESCE(p.nome, wc.telefone) AS nome_contato
+    "SELECT wc.*, COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome_contato
      FROM whatsapp_conversas wc
      LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
      WHERE wc.id = ? AND wc.clinica_id = ?"

@@ -44,7 +44,7 @@ try {
           wc.crm_etapa_id, wc.ia_pausada,
           wc.ultima_msg_direcao, wc.ultima_msg_resumo,
           wc.atualizado_em, wc.criado_em,
-          COALESCE(p.nome, wc.telefone) AS nome,
+          COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
           e.slug AS etapa_slug, e.nome AS etapa_nome, e.cor AS etapa_cor
         FROM whatsapp_conversas wc
         LEFT JOIN pacientes   p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
