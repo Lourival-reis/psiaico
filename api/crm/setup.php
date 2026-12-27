@@ -7,7 +7,7 @@
 function crm_ensure_schema(PDO $pdo): void {
     static $done = false;
     if ($done) return;
-    $done = true;
+    try {
 
     // Colunas a adicionar em whatsapp_conversas
     $colunas = [
@@ -32,8 +32,8 @@ function crm_ensure_schema(PDO $pdo): void {
 
     // Índices
     $indices = [
-        'idx_crm_etapa'  => 'whatsapp_conversas (crm_etapa_id)',
-        'idx_ia_pausada' => 'whatsapp_conversas (ia_pausada)',
+        'idx_crm_etapa'  => 'crm_etapa_id',
+        'idx_ia_pausada' => 'ia_pausada',
     ];
     foreach ($indices as $idx_nome => $idx_def) {
         $r = $pdo->prepare(
@@ -125,5 +125,10 @@ function crm_ensure_schema(PDO $pdo): void {
     );
     foreach ($tags as [$nome, $cat, $cor]) {
         $ins->execute([$nome, $cat, $cor]);
+    }
+    $done = true;
+    } catch (Throwable $e) {
+        // Log mas não derruba o endpoint — schema será retentado na próxima requisição
+        error_log('[CRM setup] ' . $e->getMessage());
     }
 }

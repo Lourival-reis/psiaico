@@ -81,9 +81,27 @@ if ($method === 'GET') {
         LIMIT 500
     ";
 
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    $leads = $stmt->fetchAll();
+    try {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $leads = $stmt->fetchAll();
+    } catch (Throwable $e) {
+        // Colunas CRM ainda não existem — retorna só id/telefone/nome sem campos de CRM
+        $leads = $pdo->prepare(
+            "SELECT wc.id, wc.telefone, wc.paciente_id,
+                    NULL AS crm_etapa_id, 0 AS ia_pausada,
+                    NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
+                    wc.atualizado_em, wc.criado_em,
+                    COALESCE(p.nome, wc.telefone) AS nome,
+                    NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
+             FROM whatsapp_conversas wc
+             LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+             WHERE wc.clinica_id = :clinica_id
+             ORDER BY wc.atualizado_em DESC LIMIT 500"
+        );
+        $leads->execute(['clinica_id' => $clinica_id]);
+        $leads = $leads->fetchAll();
+    }
 
     // Buscar tags de cada lead em batch
     $ids = array_column($leads, 'id');
