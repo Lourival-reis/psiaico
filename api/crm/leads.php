@@ -107,21 +107,25 @@ if ($method === 'GET') {
     $ids = array_column($leads, 'id');
     $tags_map = [];
     if ($ids) {
-        $ph   = implode(',', array_fill(0, count($ids), '?'));
-        $stag = $pdo->prepare(
-            "SELECT ct.contato_id, t.id, t.nome, t.cor, t.categoria
-             FROM crm_contato_tags ct
-             JOIN crm_tags t ON t.id = ct.tag_id
-             WHERE ct.contato_id IN ({$ph})"
-        );
-        $stag->execute($ids);
-        foreach ($stag->fetchAll() as $row) {
-            $tags_map[$row['contato_id']][] = [
-                'id'        => $row['id'],
-                'nome'      => $row['nome'],
-                'cor'       => $row['cor'],
-                'categoria' => $row['categoria'],
-            ];
+        try {
+            $ph   = implode(',', array_fill(0, count($ids), '?'));
+            $stag = $pdo->prepare(
+                "SELECT ct.contato_id, t.id, t.nome, t.cor, t.categoria
+                 FROM crm_contato_tags ct
+                 JOIN crm_tags t ON t.id = ct.tag_id
+                 WHERE ct.contato_id IN ({$ph})"
+            );
+            $stag->execute($ids);
+            foreach ($stag->fetchAll() as $row) {
+                $tags_map[$row['contato_id']][] = [
+                    'id'        => $row['id'],
+                    'nome'      => $row['nome'],
+                    'cor'       => $row['cor'],
+                    'categoria' => $row['categoria'],
+                ];
+            }
+        } catch (Throwable $e) {
+            // tabelas CRM ainda não existem — ignora tags por ora
         }
     }
 
@@ -140,15 +144,23 @@ if ($method === 'GET') {
     unset($lead);
 
     // Buscar todas as etapas para o Kanban
-    $etapas = $pdo->query(
-        "SELECT id, slug, nome, cor, ordem, ocultar_no_kanban_padrao
-         FROM crm_etapas WHERE ativo = 1 ORDER BY ordem"
-    )->fetchAll();
+    try {
+        $etapas = $pdo->query(
+            "SELECT id, slug, nome, cor, ordem, ocultar_no_kanban_padrao
+             FROM crm_etapas WHERE ativo = 1 ORDER BY ordem"
+        )->fetchAll();
+    } catch (Throwable $e) {
+        $etapas = [];
+    }
 
     // Buscar todas as tags disponíveis
-    $all_tags = $pdo->query(
-        "SELECT id, nome, categoria, cor FROM crm_tags ORDER BY categoria, nome"
-    )->fetchAll();
+    try {
+        $all_tags = $pdo->query(
+            "SELECT id, nome, categoria, cor FROM crm_tags ORDER BY categoria, nome"
+        )->fetchAll();
+    } catch (Throwable $e) {
+        $all_tags = [];
+    }
 
     json_ok([
         'leads'   => $leads,
