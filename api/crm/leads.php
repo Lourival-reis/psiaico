@@ -15,6 +15,18 @@ $clinica_id = clinica_id($payload);
 
 crm_ensure_schema($pdo);
 
+// Detecta coluna de nome do paciente (v1=nome, v2=nome_registro)
+$pac_nome_col = 'nome';
+try {
+    $r = $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME   = 'pacientes'
+           AND COLUMN_NAME  = 'nome_registro'"
+    );
+    if ((int)$r->fetchColumn() > 0) $pac_nome_col = 'nome_registro';
+} catch (Throwable $e) {}
+
 if ($method === 'GET') {
     // Filtros
     $etapa_id      = isset($_GET['etapa_id'])   ? (int)$_GET['etapa_id']   : null;
@@ -45,7 +57,7 @@ if ($method === 'GET') {
     }
 
     if ($busca !== '') {
-        $where[]          = '(COALESCE(p.nome_registro, p.nome) LIKE :busca OR wc.telefone LIKE :busca2)';
+        $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2)";
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
     }
@@ -69,7 +81,7 @@ if ($method === 'GET') {
           wc.ultima_msg_resumo,
           wc.atualizado_em,
           wc.criado_em,
-          COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
+          COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
           e.slug   AS etapa_slug,
           e.nome   AS etapa_nome,
           e.cor    AS etapa_cor
@@ -92,7 +104,7 @@ if ($method === 'GET') {
                     NULL AS crm_etapa_id, 0 AS ia_pausada,
                     NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
                     wc.atualizado_em, wc.criado_em,
-                    COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
+                    COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
                     NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
              FROM whatsapp_conversas wc
              LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id

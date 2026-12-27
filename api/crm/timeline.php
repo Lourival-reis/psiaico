@@ -21,8 +21,20 @@ $id = (int)($_GET['id'] ?? 0);
 if (!$id) json_error('ID inválido.', 400);
 
 // Busca a conversa
+// Detecta coluna de nome do paciente (v1=nome, v2=nome_registro)
+$pac_nome_col = 'nome';
+try {
+    $r = $pdo->query(
+        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME   = 'pacientes'
+           AND COLUMN_NAME  = 'nome_registro'"
+    );
+    if ((int)$r->fetchColumn() > 0) $pac_nome_col = 'nome_registro';
+} catch (Throwable $e) {}
+
 $stmt = $pdo->prepare(
-    "SELECT wc.*, COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome_contato
+    "SELECT wc.*, COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome_contato
      FROM whatsapp_conversas wc
      LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
      WHERE wc.id = ? AND wc.clinica_id = ?"

@@ -36,6 +36,14 @@ try {
     $result['clinica_id_func'] = 'ERRO: ' . $e->getMessage();
 }
 
+// Detecta coluna nome do paciente
+$pac_nome_col = 'nome';
+try {
+    $rn = $pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='pacientes' AND COLUMN_NAME='nome_registro'");
+    if ((int)$rn->fetchColumn() > 0) $pac_nome_col = 'nome_registro';
+} catch (Throwable $e) {}
+$result['pac_nome_col'] = $pac_nome_col;
+
 // Testa a query principal de leads com clinica_id=1 (apenas estrutura)
 try {
     $sql = "
@@ -44,7 +52,7 @@ try {
           wc.crm_etapa_id, wc.ia_pausada,
           wc.ultima_msg_direcao, wc.ultima_msg_resumo,
           wc.atualizado_em, wc.criado_em,
-          COALESCE(p.nome_registro, p.nome, wc.telefone) AS nome,
+          COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
           e.slug AS etapa_slug, e.nome AS etapa_nome, e.cor AS etapa_cor
         FROM whatsapp_conversas wc
         LEFT JOIN pacientes   p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
