@@ -206,10 +206,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Marca como lida (duplo check azul)
                 wa_mark_read($message_id, $clinica_id);
 
-                // Processa com o agente e responde
+                // Processa com o agente e responde (vazio = IA pausada pelo CRM)
                 try {
                     $resposta = agent_processar($from, $texto, $clinica_id);
-                    wa_send_text($from, $resposta, $clinica_id);
+                    if ($resposta !== '') {
+                        wa_send_text($from, $resposta, $clinica_id);
+                    }
                 } catch (Throwable $e) {
                     error_log('[WA Webhook] Erro ao processar mensagem de ' . $from . ': ' . $e->getMessage());
                     wa_send_text($from, 'Desculpe, ocorreu um erro interno. Por favor, tente novamente em alguns instantes. 🙏', $clinica_id);

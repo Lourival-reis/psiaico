@@ -1,0 +1,142 @@
+<?php
+header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
+
+require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/auth.php';
+require_once __DIR__ . '/../../includes/response.php';
+require_once __DIR__ . '/setup.php';
+
+$payload    = auth_required();
+$method     = $_SERVER['REQUEST_METHOD'];
+$pdo        = db();
+$clinica_id = clinica_id($payload);
+
+crm_ensure_schema($pdo);
+
+if ($method === 'GET') {
+    // Filtros
+    $etapa_id      = isset($_GET['etapa_id'])   ? (int)$_GET['etapa_id']   : null;
+    $tag_id        = isset($_GET['tag_id'])      ? (int)$_GET['tag_id']     : null;
+    $busca         = isset($_GET['q'])           ? trim($_GET['q'])          : '';
+    $aguardando    = !empty($_GET['aguardando']); // ultima_msg_direcao = 'entrada'
+    $ia_pausada    = !empty($_GET['ia_pausada']);
+    $mostrar_ocultos = !empty($_GET['ocultos']);  // paciente_ativo / inativo
+
+    $where  = ['wc.clinica_id = :clinica_id'];
+    $params = ['clinica_id' => $clinica_id];
+
+    if ($etapa_id !== null) {
+        $where[]              = 'wc.crm_etapa_id = :etapa_id';
+        $params['etapa_id']   = $etapa_id;
+    } elseif (!$mostrar_ocultos) {
+        // Oculta etapas marcadas como ocultar_no_kanban_padrao=1 (paciente_ativo, inativo)
+        // mas só se o lead tiver etapa definida
+        $where[] = '(wc.crm_etapa_id IS NULL OR e.ocultar_no_kanban_padrao = 0)';
+    }
+
+    if ($aguardando) {
+        $where[] = "wc.ultima_msg_direcao = 'entrada'";
+    }
+
+    if ($ia_pausada) {
+        $where[]               = 'wc.ia_pausada = 1';
+    }
+
+    if ($busca !== '') {
+        $where[]          = '(p.nome LIKE :busca OR wc.telefone LIKE :busca2)';
+        $params['busca']  = '%' . $busca . '%';
+        $params['busca2'] = '%' . $busca . '%';
+    }
+
+    // Filtro por tag via sub-select
+    if ($tag_id !== null) {
+        $where[]          = 'EXISTS (SELECT 1 FROM crm_contato_tags ct WHERE ct.contato_id = wc.id AND ct.tag_id = :tag_id)';
+        $params['tag_id'] = $tag_id;
+    }
+
+    $where_sql = implode(' AND ', $where);
+
+    $sql = "
+        SELECT
+          wc.id,
+          wc.telefone,
+          wc.paciente_id,
+          wc.crm_etapa_id,
+          wc.ia_pausada,
+          wc.ultima_msg_direcao,
+          wc.ultima_msg_resumo,
+          wc.atualizado_em,
+          wc.criado_em,
+          COALESCE(p.nome, wc.telefone) AS nome,
+          e.slug   AS etapa_slug,
+          e.nome   AS etapa_nome,
+          e.cor    AS etapa_cor
+        FROM whatsapp_conversas wc
+        LEFT JOIN pacientes   p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+        LEFT JOIN crm_etapas  e ON e.id = wc.crm_etapa_id
+        WHERE {$where_sql}
+        ORDER BY wc.atualizado_em DESC
+        LIMIT 500
+    ";
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $leads = $stmt->fetchAll();
+
+    // Buscar tags de cada lead em batch
+    $ids = array_column($leads, 'id');
+    $tags_map = [];
+    if ($ids) {
+        $ph   = implode(',', array_fill(0, count($ids), '?'));
+        $stag = $pdo->prepare(
+            "SELECT ct.contato_id, t.id, t.nome, t.cor, t.categoria
+             FROM crm_contato_tags ct
+             JOIN crm_tags t ON t.id = ct.tag_id
+             WHERE ct.contato_id IN ({$ph})"
+        );
+        $stag->execute($ids);
+        foreach ($stag->fetchAll() as $row) {
+            $tags_map[$row['contato_id']][] = [
+                'id'        => $row['id'],
+                'nome'      => $row['nome'],
+                'cor'       => $row['cor'],
+                'categoria' => $row['categoria'],
+            ];
+        }
+    }
+
+    foreach ($leads as &$lead) {
+        $lead['tags'] = $tags_map[$lead['id']] ?? [];
+        // Janela 24h Meta: última interação recebida
+        $lead['janela_aberta'] = null;
+        $lead['janela_horas']  = null;
+        if ($lead['atualizado_em']) {
+            $diff = time() - strtotime($lead['atualizado_em']);
+            $horas_restantes = 24 - ($diff / 3600);
+            $lead['janela_horas'] = round($horas_restantes, 1);
+            $lead['janela_aberta'] = $horas_restantes > 0;
+        }
+    }
+    unset($lead);
+
+    // Buscar todas as etapas para o Kanban
+    $etapas = $pdo->query(
+        "SELECT id, slug, nome, cor, ordem, ocultar_no_kanban_padrao
+         FROM crm_etapas WHERE ativo = 1 ORDER BY ordem"
+    )->fetchAll();
+
+    // Buscar todas as tags disponíveis
+    $all_tags = $pdo->query(
+        "SELECT id, nome, categoria, cor FROM crm_tags ORDER BY categoria, nome"
+    )->fetchAll();
+
+    json_ok([
+        'leads'   => $leads,
+        'etapas'  => $etapas,
+        'all_tags'=> $all_tags,
+    ]);
+}
+
+json_error('Método não permitido.', 405);

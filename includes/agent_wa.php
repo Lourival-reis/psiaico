@@ -33,6 +33,12 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
 
     $conversa = _wa_carregar_conversa($telefone, $clinica_id, $pdo);
 
+    // Respeita flag ia_pausada do CRM — se atendimento humano assumiu, não responde
+    if (!empty($conversa['ia_pausada'])) {
+        _wa_log_agent('IA pausada — mensagem ignorada pelo agente', ['telefone' => $telefone]);
+        return '';
+    }
+
     $historico_anterior = $conversa['historico'] ?? [];
     $nova_conversa      = empty($historico_anterior);
 
@@ -96,7 +102,12 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     // Limita e sanitiza para não enviar tool_result órfão na próxima chamada.
     $historico_salvar = _wa_sanitizar_historico(array_slice($full_messages, -30));
 
-    _wa_salvar_conversa($telefone, $clinica_id, $historico_salvar, $novo_ctx, $pac_id, $pdo);
+    // Atualiza campos de CRM: direção da última mensagem e resumo
+    $ultima_direcao = $resposta ? 'saida' : 'entrada';
+    $ultima_resumo  = mb_substr($resposta ?: $texto, 0, 200);
+
+    _wa_salvar_conversa($telefone, $clinica_id, $historico_salvar, $novo_ctx, $pac_id, $pdo,
+                        $ultima_direcao, $ultima_resumo);
 
     return $resposta;
 }
@@ -1552,14 +1563,31 @@ function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): arr
     $variacoes = array_values(array_unique(array_filter([$telefone, $tel_alt])));
     $ph = implode(',', array_fill(0, count($variacoes), '?'));
 
+    // Detecta se coluna ia_pausada (CRM) já existe
+    static $col_ia_pausada = null;
+    if ($col_ia_pausada === null) {
+        try {
+            $r = $pdo->query(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME   = 'whatsapp_conversas'
+                   AND COLUMN_NAME  = 'ia_pausada'"
+            );
+            $col_ia_pausada = (int)$r->fetchColumn() > 0;
+        } catch (Throwable $e) {
+            $col_ia_pausada = false;
+        }
+    }
+    $sel_ia = $col_ia_pausada ? ', ia_pausada' : '';
+
     $stmt = $pdo->prepare(
-        "SELECT historico, contexto, paciente_id, atualizado_em FROM whatsapp_conversas
+        "SELECT historico, contexto, paciente_id, atualizado_em{$sel_ia} FROM whatsapp_conversas
          WHERE telefone IN ({$ph}) AND clinica_id = ? ORDER BY atualizado_em DESC LIMIT 1"
     );
     $stmt->execute(array_merge($variacoes, [$clinica_id]));
     $row = $stmt->fetch();
 
-    if (!$row) return ['historico' => [], 'contexto' => [], 'paciente_id' => null];
+    if (!$row) return ['historico' => [], 'contexto' => [], 'paciente_id' => null, 'ia_pausada' => false];
 
     $historico   = ($row['historico'] ?? null) ? json_decode($row['historico'], true) : [];
     $contexto    = ($row['contexto']  ?? null) ? json_decode($row['contexto'],  true) : [];
@@ -1586,6 +1614,7 @@ function _wa_carregar_conversa(string $telefone, int $clinica_id, PDO $pdo): arr
         'historico'   => $historico,
         'contexto'    => $contexto,
         'paciente_id' => $paciente_id,
+        'ia_pausada'  => !empty($row['ia_pausada']),
     ];
 }
 
@@ -1595,22 +1624,63 @@ function _wa_salvar_conversa(
     array  $historico,
     array  $contexto,
     ?int   $paciente_id,
-    PDO    $pdo
+    PDO    $pdo,
+    ?string $ultima_direcao = null,
+    ?string $ultima_resumo  = null
 ): void {
-    $pdo->prepare(
-        'INSERT INTO whatsapp_conversas
-            (clinica_id, telefone, paciente_id, historico, contexto)
-         VALUES (?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-            paciente_id   = VALUES(paciente_id),
-            historico     = VALUES(historico),
-            contexto      = VALUES(contexto),
-            atualizado_em = NOW()'
-    )->execute([
-        $clinica_id,
-        $telefone,
-        $paciente_id,
-        json_encode($historico, JSON_UNESCAPED_UNICODE),
-        json_encode($contexto,  JSON_UNESCAPED_UNICODE),
-    ]);
+    // Detecta colunas CRM uma vez por requisição
+    static $has_crm_cols = null;
+    if ($has_crm_cols === null) {
+        try {
+            $r = $pdo->query(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME   = 'whatsapp_conversas'
+                   AND COLUMN_NAME  = 'ultima_msg_direcao'"
+            );
+            $has_crm_cols = (int)$r->fetchColumn() > 0;
+        } catch (Throwable $e) {
+            $has_crm_cols = false;
+        }
+    }
+
+    if ($has_crm_cols && $ultima_direcao) {
+        $pdo->prepare(
+            'INSERT INTO whatsapp_conversas
+                (clinica_id, telefone, paciente_id, historico, contexto, ultima_msg_direcao, ultima_msg_resumo)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                paciente_id        = VALUES(paciente_id),
+                historico          = VALUES(historico),
+                contexto           = VALUES(contexto),
+                ultima_msg_direcao = VALUES(ultima_msg_direcao),
+                ultima_msg_resumo  = VALUES(ultima_msg_resumo),
+                atualizado_em      = NOW()'
+        )->execute([
+            $clinica_id,
+            $telefone,
+            $paciente_id,
+            json_encode($historico, JSON_UNESCAPED_UNICODE),
+            json_encode($contexto,  JSON_UNESCAPED_UNICODE),
+            $ultima_direcao,
+            $ultima_resumo,
+        ]);
+    } else {
+        $pdo->prepare(
+            'INSERT INTO whatsapp_conversas
+                (clinica_id, telefone, paciente_id, historico, contexto)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                paciente_id   = VALUES(paciente_id),
+                historico     = VALUES(historico),
+                contexto      = VALUES(contexto),
+                atualizado_em = NOW()'
+        )->execute([
+            $clinica_id,
+            $telefone,
+            $paciente_id,
+            json_encode($historico, JSON_UNESCAPED_UNICODE),
+            json_encode($contexto,  JSON_UNESCAPED_UNICODE),
+        ]);
+    }
 }
