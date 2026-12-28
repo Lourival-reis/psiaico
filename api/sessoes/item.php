@@ -259,6 +259,28 @@ if ($method === 'PUT') {
         $params[] = $b['numero_autorizacao'] ?: null;
     }
 
+    // ── Campos financeiros ────────────────────────────────────────────────────
+    // Detecta nome da coluna de valor de terceiro/convênio (v2=valor_terceiro, v1=valor_convenio)
+    static $col_valor_terceiro = null;
+    if ($col_valor_terceiro === null) {
+        try {
+            $r = $pdo->query(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sessoes' AND COLUMN_NAME = 'valor_terceiro'"
+            );
+            $col_valor_terceiro = (int)$r->fetchColumn() > 0 ? 'valor_terceiro' : 'valor_convenio';
+        } catch (Throwable $e) { $col_valor_terceiro = 'valor_terceiro'; }
+    }
+
+    if (array_key_exists('valor_paciente', $b)) {
+        $campos[] = 'valor_paciente = ?';
+        $params[] = (float)$b['valor_paciente'];
+    }
+    if (array_key_exists('valor_terceiro', $b)) {
+        $campos[] = "{$col_valor_terceiro} = ?";
+        $params[] = (float)$b['valor_terceiro'];
+    }
+
     if (!$campos) json_error('Nenhum campo para atualizar.', 400);
     // clinica_id já verificado no fetch inicial via JOIN — atualiza apenas pelo id
     $params[] = $id;
@@ -270,6 +292,67 @@ if ($method === 'PUT') {
     $stmtD->execute([$id]);
     $depois = $stmtD->fetch();
     auditar((string)$payload['sub'], 'atualizar', 'sessoes', $id, $antes, $depois, $clinica_id);
+
+    // ── Replicar valores para toda a série ───────────────────────────────────
+    if (!empty($b['aplicar_serie']) && !empty($ses['contrato_id'])
+        && (array_key_exists('valor_paciente', $b) || array_key_exists('valor_terceiro', $b))) {
+        $campos_serie = [];
+        $params_serie = [];
+        if (array_key_exists('valor_paciente', $b)) {
+            $campos_serie[] = 'valor_paciente = ?';
+            $params_serie[] = (float)$b['valor_paciente'];
+        }
+        if (array_key_exists('valor_terceiro', $b)) {
+            $campos_serie[] = "{$col_valor_terceiro} = ?";
+            $params_serie[] = (float)$b['valor_terceiro'];
+        }
+        $params_serie[] = $ses['contrato_id'];
+        $params_serie[] = $id;
+        try {
+            $pdo->prepare(
+                "UPDATE sessoes SET " . implode(', ', $campos_serie) . "
+                 WHERE contrato_id = ? AND id != ?
+                   AND status NOT IN ('realizada','falta','cancelada_paciente',
+                                      'cancelada_paciente_tardio','cancelada_clinica','expirada')"
+            )->execute($params_serie);
+        } catch (Throwable $e) {
+            error_log('[sessoes item] aplicar_serie erro: ' . $e->getMessage());
+        }
+    }
+
+    // ── Registrar pagamento em cobrancas (v2) quando status = realizada ──────
+    $status_novo_fin = $b['status'] ?? null;
+    if ($status_novo_fin === 'realizada' && !empty($b['pago_em'])) {
+        try {
+            $pdo->query('SELECT 1 FROM contratos LIMIT 0'); // confirma v2
+            $vp_fin   = isset($b['valor_paciente']) ? (float)$b['valor_paciente'] : ((float)($depois['valor_paciente'] ?? 0));
+            $vt_fin   = isset($b['valor_terceiro']) ? (float)$b['valor_terceiro'] : ((float)($depois[$col_valor_terceiro] ?? 0));
+            $val_pago = $vp_fin + $vt_fin;
+            $forma    = $b['forma_pagamento'] ?? 'outro';
+            $pago_em  = $b['pago_em'];
+            $venc     = substr($ses['inicio'], 0, 10);
+
+            $existing = $pdo->prepare('SELECT id FROM cobrancas WHERE sessao_id = ? AND clinica_id = ?');
+            $existing->execute([$id, $clinica_id]);
+            $cob_id = $existing->fetchColumn();
+
+            if ($cob_id) {
+                $pdo->prepare(
+                    "UPDATE cobrancas SET status = 'paga', pago_em = ?, metodo = ?,
+                                         forma_pagamento = ?, validacao = 'manual' WHERE id = ?"
+                )->execute([$pago_em, $forma, $forma, $cob_id]);
+            } else {
+                $pdo->prepare(
+                    "INSERT INTO cobrancas
+                       (clinica_id, sessao_id, pagador, valor, vencimento, status,
+                        metodo, forma_pagamento, pago_em, validacao)
+                     VALUES (?, ?, 'paciente', ?, ?, 'paga', ?, ?, ?, 'manual')"
+                )->execute([$clinica_id, $id, $val_pago, $venc, $forma, $forma, $pago_em]);
+            }
+        } catch (Throwable $e) {
+            // cobrancas não existe em v1 — ignora silenciosamente
+        }
+    }
 
     // Remarcamento: atualiza eventos no Google Calendar
     if (!empty($b['inicio'])) {

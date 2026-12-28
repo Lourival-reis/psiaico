@@ -108,6 +108,58 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- Modal registrar sessão realizada -->
+<div class="modal-overlay" id="modal-realizada">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-header">
+      <span class="modal-title">Registrar Sessão como Realizada</span>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-realizada')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div class="form-group">
+          <label class="form-label">Valor Paciente (R$)</label>
+          <input type="number" class="form-control" id="real-vp" step="0.01" min="0" placeholder="0,00">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Valor Convênio (R$)</label>
+          <input type="number" class="form-control" id="real-vt" step="0.01" min="0" placeholder="0,00">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div class="form-group">
+          <label class="form-label">Data de Pagamento</label>
+          <input type="date" class="form-control" id="real-pago-em">
+          <div class="form-hint">Deixe em branco se ainda não foi pago</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Forma de Pagamento</label>
+          <select class="form-control" id="real-forma">
+            <option value="">— não definido —</option>
+            <option value="pix">Pix</option>
+            <option value="dinheiro">Dinheiro</option>
+            <option value="cartao">Cartão</option>
+            <option value="transferencia">Transferência</option>
+            <option value="link">Link de Pagamento</option>
+            <option value="outro">Outro</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" id="real-serie-grupo" style="display:none;border-top:1px solid var(--border);padding-top:.75rem;margin-top:.25rem;">
+        <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
+          <input type="checkbox" id="real-aplicar-serie">
+          <span>Replicar valores para todas as sessões futuras da série</span>
+        </label>
+        <div class="form-hint">Atualiza o valor de todas as sessões pendentes desta série</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-realizada')">Cancelar</button>
+      <button class="btn btn-primary" onclick="confirmarRealizada()">Confirmar Realizada</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal remarcar série -->
 <div class="modal-overlay" id="modal-remarcar-serie">
   <div class="modal" style="max-width:420px;">
@@ -640,7 +692,7 @@ async function verSessao(id) {
           </div>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
             ${s.status === 'agendada' ? `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>` : ''}
-            <button class="btn btn-primary" onclick="mudarStatus('realizada')">Realizada</button>
+            <button class="btn btn-primary" onclick="abrirModalRealizada()">Realizada</button>
             <button class="btn btn-outline" onclick="mudarStatus('falta')">Falta</button>
             <button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>
           </div>
@@ -661,6 +713,48 @@ async function mudarStatus(novoStatus) {
     carregarAgenda();
   } else {
     toast(r?.message || 'Erro.', 'error');
+  }
+}
+
+function abrirModalRealizada() {
+  const s = sessaoAtual;
+  // Pré-preenche com valores já cadastrados na sessão
+  document.getElementById('real-vp').value        = parseFloat(s?.valor_paciente || 0) > 0 ? parseFloat(s.valor_paciente).toFixed(2) : '';
+  document.getElementById('real-vt').value        = parseFloat(s?.valor_terceiro || s?.valor_convenio || 0) > 0
+    ? parseFloat(s.valor_terceiro || s.valor_convenio).toFixed(2) : '';
+  document.getElementById('real-pago-em').value   = new Date().toISOString().slice(0, 10);
+  document.getElementById('real-forma').value     = '';
+  document.getElementById('real-aplicar-serie').checked = false;
+
+  // Exibe opção de série somente se a sessão pertence a uma série
+  const temSerie = !!(s?.contrato_id || s?.serie_id);
+  document.getElementById('real-serie-grupo').style.display = temSerie ? '' : 'none';
+
+  closeModal('modal-sessao');
+  openModal('modal-realizada');
+}
+
+async function confirmarRealizada() {
+  const vp    = document.getElementById('real-vp').value;
+  const vt    = document.getElementById('real-vt').value;
+  const pagoEm = document.getElementById('real-pago-em').value;
+  const forma  = document.getElementById('real-forma').value;
+  const serie  = document.getElementById('real-aplicar-serie').checked;
+
+  const body = { status: 'realizada' };
+  if (vp !== '')    body.valor_paciente = parseFloat(vp);
+  if (vt !== '')    body.valor_terceiro = parseFloat(vt);
+  if (pagoEm)       body.pago_em = pagoEm;
+  if (forma)        body.forma_pagamento = forma;
+  if (serie)        body.aplicar_serie = true;
+
+  const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
+  if (r?.ok) {
+    toast('Sessão registrada como realizada.' + (serie ? ' Valores replicados na série.' : ''), 'success');
+    closeModal('modal-realizada');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro ao registrar.', 'error');
   }
 }
 
