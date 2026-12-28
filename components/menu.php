@@ -21,9 +21,7 @@ $menus = [
     ],
     'financeiro' => [
         ['label' => 'Dashboard',    'href' => 'dashboard',    'icon' => 'home'],
-        ['label' => 'Cobranças',    'href' => 'cobrancas',    'icon' => 'dollar-sign'],
-        ['label' => 'Repasses',     'href' => 'repasses',     'icon' => 'trending-up'],
-        ['label' => 'Documentos',   'href' => 'documentos',   'icon' => 'file-text'],
+        ['label' => 'Financeiro',   'href' => 'financeiro',   'icon' => 'dollar-sign'],
     ],
     'admin' => [
         ['label' => 'Dashboard',    'href' => 'dashboard',   'icon' => 'home'],
@@ -33,6 +31,7 @@ $menus = [
         ['label' => 'Profissionais','href' => 'psicologas',  'icon' => 'user-check'],
         ['label' => 'Usuários',     'href' => 'usuarios',    'icon' => 'lock'],
         ['label' => 'CRM',          'href' => 'crm',         'icon' => 'message-square'],
+        ['label' => 'Financeiro',   'href' => 'financeiro',  'icon' => 'dollar-sign'],
         ['group' => true, 'label' => 'Tabelas Auxiliares', 'icon' => 'grid', 'children' => [
             ['label' => 'Salas',        'href' => 'salas',      'icon' => 'grid'],
             ['label' => 'Serviços (Modalidades)', 'href' => 'tipos', 'icon' => 'tag'],
