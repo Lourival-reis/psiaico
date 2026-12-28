@@ -320,9 +320,8 @@ if ($method === 'PUT') {
         }
     }
 
-    // ── Registrar pagamento em cobrancas (v2) quando status = realizada ──────
-    $status_novo_fin = $b['status'] ?? null;
-    if ($status_novo_fin === 'realizada' && !empty($b['pago_em'])) {
+    // ── Registrar pagamento em cobrancas (v2) sempre que pago_em for informado ──
+    if (!empty($b['pago_em'])) {
         try {
             $pdo->query('SELECT 1 FROM contratos LIMIT 0'); // confirma v2
             $vp_fin   = isset($b['valor_paciente']) ? (float)$b['valor_paciente'] : ((float)($depois['valor_paciente'] ?? 0));

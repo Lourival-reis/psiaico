@@ -126,6 +126,25 @@ include __DIR__ . '/../components/layout.php';
           <input type="number" class="form-control" id="fe-vt" step="0.01" min="0">
         </div>
       </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:.5rem;">
+        <div class="form-group">
+          <label class="form-label">Data de Pagamento</label>
+          <input type="date" class="form-control" id="fe-pago-em">
+          <div class="form-hint">Deixe em branco se ainda não foi pago</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Forma de Pagamento</label>
+          <select class="form-control" id="fe-forma">
+            <option value="">— não definido —</option>
+            <option value="pix">Pix</option>
+            <option value="dinheiro">Dinheiro</option>
+            <option value="cartao">Cartão</option>
+            <option value="transferencia">Transferência</option>
+            <option value="link">Link de Pagamento</option>
+            <option value="outro">Outro</option>
+          </select>
+        </div>
+      </div>
       <div class="form-group" id="fe-serie-grupo" style="display:none;border-top:1px solid var(--border);padding-top:.75rem;">
         <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
           <input type="checkbox" id="fe-aplicar-serie">
@@ -786,6 +805,8 @@ function abrirFinEdit() {
     ? parseFloat(s.valor_paciente).toFixed(2) : '';
   document.getElementById('fe-vt').value = parseFloat(s?.valor_terceiro || s?.valor_convenio || 0) > 0
     ? parseFloat(s.valor_terceiro || s.valor_convenio).toFixed(2) : '';
+  document.getElementById('fe-pago-em').value = '';
+  document.getElementById('fe-forma').value   = '';
   document.getElementById('fe-aplicar-serie').checked = false;
   const temSerie = !!(s?.contrato_id || s?.serie_id);
   document.getElementById('fe-serie-grupo').style.display = temSerie ? '' : 'none';
@@ -794,14 +815,18 @@ function abrirFinEdit() {
 }
 
 async function salvarFinanceiro() {
-  const vp   = document.getElementById('fe-vp').value;
-  const vt   = document.getElementById('fe-vt').value;
-  const serie = document.getElementById('fe-aplicar-serie').checked;
+  const vp    = document.getElementById('fe-vp').value;
+  const vt    = document.getElementById('fe-vt').value;
+  const pagoEm = document.getElementById('fe-pago-em').value;
+  const forma  = document.getElementById('fe-forma').value;
+  const serie  = document.getElementById('fe-aplicar-serie').checked;
   if (vp === '' && vt === '') { toast('Informe ao menos um valor.', 'error'); return; }
   const body = {};
-  if (vp !== '') body.valor_paciente = parseFloat(vp);
-  if (vt !== '') body.valor_terceiro  = parseFloat(vt);
-  if (serie)     body.aplicar_serie   = true;
+  if (vp !== '')  body.valor_paciente = parseFloat(vp);
+  if (vt !== '')  body.valor_terceiro  = parseFloat(vt);
+  if (pagoEm)     body.pago_em         = pagoEm;
+  if (forma)      body.forma_pagamento = forma;
+  if (serie)      body.aplicar_serie   = true;
   const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
   if (r?.ok) {
     toast('Valores atualizados.' + (serie ? ' Série atualizada.' : ''), 'success');

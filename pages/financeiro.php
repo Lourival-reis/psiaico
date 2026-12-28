@@ -199,6 +199,36 @@ include __DIR__ . '/../components/layout.php';
       </div>
     </div>
   </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem;">
+    <div class="card">
+      <div class="card-body" style="padding:1rem 1.25rem .5rem;">
+        <h3 style="font-size:.9rem;font-weight:700;margin:0 0 .75rem;">Recebimentos por Forma de Pagamento</h3>
+      </div>
+      <div class="table-wrapper">
+        <table class="table">
+          <thead><tr>
+            <th>Forma</th>
+            <th style="text-align:right">Total Recebido</th>
+          </tr></thead>
+          <tbody id="tbody-metodo"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-body" style="padding:1rem 1.25rem .5rem;">
+        <h3 style="font-size:.9rem;font-weight:700;margin:0 0 .75rem;">Despesas por Categoria</h3>
+      </div>
+      <div class="table-wrapper">
+        <table class="table">
+          <thead><tr>
+            <th>Categoria</th>
+            <th style="text-align:right">Total</th>
+          </tr></thead>
+          <tbody id="tbody-categ"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- Modal: Registrar Baixa (recebimento) -->
@@ -427,8 +457,9 @@ async function carregarReceber() {
       const vt = vp + vc;
       totPac += vp; totConv += vc;
       if (s.status_pag === 'paga') totPago += vt; else totPend += vt;
+      const formaRec = s.forma_pag_cobranca || s.metodo || '';
       const acao = s.status_pag === 'paga'
-        ? `<span style="color:var(--text-muted);font-size:.78rem">✓ ${fmtD(s.pago_em)}</span>`
+        ? `<span style="color:var(--text-muted);font-size:.78rem">✓ ${fmtD(s.pago_em)}${formaRec ? ' · ' + _esc(formaRec) : ''}</span>`
         : `<button class="btn btn-sm btn-outline" onclick="abrirBaixaRec(${s.id},${vt},'${_esc(s.paciente_nome||'')}')">Dar Baixa</button>`;
       return `<tr>
         <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
@@ -706,6 +737,34 @@ async function carregarRelatorio() {
       <td style="text-align:right">${rd.qtd_sessoes}</td>
       <td style="text-align:right">${fmtM(rd.valor_paciente)}</td>
       <td style="text-align:right">${fmtM(rd.valor_terceiro)}</td>
+    </tr>`).join('');
+  }
+
+  // Recebimentos por forma de pagamento
+  const formaLabel = { pix:'Pix', dinheiro:'Dinheiro', cartao:'Cartão',
+    transferencia:'Transferência', link:'Link de Pgto', outro:'Outro' };
+  const tmet = document.getElementById('tbody-metodo');
+  const metodos = Object.entries(d.por_metodo || {});
+  if (!metodos.length) {
+    tmet.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text-muted)">Sem pagamentos registrados</td></tr>';
+  } else {
+    metodos.sort((a,b) => b[1]-a[1]);
+    tmet.innerHTML = metodos.map(([k,v]) => `<tr>
+      <td>${_esc(formaLabel[k] || k)}</td>
+      <td style="text-align:right;font-weight:600;color:#059669">${fmtM(v)}</td>
+    </tr>`).join('');
+  }
+
+  // Despesas por categoria
+  const tcat = document.getElementById('tbody-categ');
+  const cats = Object.entries(d.por_categoria_despesa || {});
+  if (!cats.length) {
+    tcat.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text-muted)">Sem despesas no período</td></tr>';
+  } else {
+    cats.sort((a,b) => b[1]-a[1]);
+    tcat.innerHTML = cats.map(([k,v]) => `<tr>
+      <td>${_esc(k)}</td>
+      <td style="text-align:right;font-weight:600;color:#dc2626">${fmtM(v)}</td>
     </tr>`).join('');
   }
 }
