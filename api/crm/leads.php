@@ -71,12 +71,7 @@ if ($method === 'GET') {
     }
 
     if ($busca !== '') {
-        if ($conv_table) {
-            $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2 OR conv.nome LIKE :busca3)";
-            $params['busca3'] = '%' . $busca . '%';
-        } else {
-            $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2)";
-        }
+        $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2)";
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
     }
@@ -89,20 +84,7 @@ if ($method === 'GET') {
 
     $where_sql = implode(' AND ', $where);
 
-    // Monta JOIN e campos de convênio condicionalmente
-    $conv_join = $conv_table
-        ? "LEFT JOIN {$conv_table} conv ON conv.fone_whatsapp = wc.telefone AND conv.clinica_id = wc.clinica_id"
-        : '';
-    $nome_expr = $conv_table
-        ? "COALESCE(p.{$pac_nome_col}, conv.nome, wc.telefone)"
-        : "COALESCE(p.{$pac_nome_col}, wc.telefone)";
-    $tipo_expr = $conv_table
-        ? "CASE WHEN p.id IS NOT NULL THEN 'paciente' WHEN conv.id IS NOT NULL THEN 'convenio' ELSE 'desconhecido' END"
-        : "CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END";
-    $conv_cols = $conv_table
-        ? ", conv.id AS convenio_id, conv.nome AS convenio_nome"
-        : ", NULL AS convenio_id, NULL AS convenio_nome";
-
+    // Query principal — sem JOIN de convênio para máxima compatibilidade
     $sql = "
         SELECT
           wc.id,
@@ -114,15 +96,12 @@ if ($method === 'GET') {
           wc.ultima_msg_resumo,
           wc.atualizado_em,
           wc.criado_em,
-          {$nome_expr} AS nome,
-          {$tipo_expr} AS tipo_contato
-          {$conv_cols},
+          COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
           e.slug   AS etapa_slug,
           e.nome   AS etapa_nome,
           e.cor    AS etapa_cor
         FROM whatsapp_conversas wc
         LEFT JOIN pacientes   p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
-        {$conv_join}
         LEFT JOIN crm_etapas  e ON e.id = wc.crm_etapa_id
         WHERE {$where_sql}
         ORDER BY wc.atualizado_em DESC
@@ -134,18 +113,14 @@ if ($method === 'GET') {
         $stmt->execute($params);
         $leads = $stmt->fetchAll();
     } catch (Throwable $e) {
-        error_log('[CRM leads query] ' . $e->getMessage() . ' | SQL: ' . preg_replace('/\s+/', ' ', $sql));
-        // Fallback minimal: sem JOIN de convênio, sem colunas CRM — garante que pelo menos lista contatos
-        $nome_expr_fb = "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+        error_log('[CRM leads] ' . $e->getMessage());
         try {
             $fb = $pdo->prepare(
                 "SELECT wc.id, wc.telefone, wc.paciente_id,
                         NULL AS crm_etapa_id, 0 AS ia_pausada,
                         NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
                         wc.atualizado_em, wc.criado_em,
-                        {$nome_expr_fb} AS nome,
-                        CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END AS tipo_contato,
-                        NULL AS convenio_id, NULL AS convenio_nome,
+                        COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
                         NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
                  FROM whatsapp_conversas wc
                  LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
@@ -155,10 +130,52 @@ if ($method === 'GET') {
             $fb->execute(['clinica_id' => $clinica_id]);
             $leads = $fb->fetchAll();
         } catch (Throwable $e2) {
-            error_log('[CRM leads fallback] ' . $e2->getMessage());
             json_error('Erro ao carregar contatos.', 500);
         }
     }
+
+    // ── Enriquece com dados de convênio (lookup separado — sem JOIN) ──────────
+    $conv_map = []; // telefone => ['id'=>..., 'nome'=>...]
+    if ($conv_table) {
+        // Coleta telefones sem paciente vinculado
+        $fones_sem_pac = array_values(array_unique(array_filter(
+            array_map(fn($l) => $l['paciente_id'] ? null : $l['telefone'], $leads)
+        )));
+        if ($fones_sem_pac) {
+            try {
+                $ph    = implode(',', array_fill(0, count($fones_sem_pac), '?'));
+                $cstmt = $pdo->prepare(
+                    "SELECT id, nome, fone_whatsapp FROM {$conv_table}
+                     WHERE fone_whatsapp IN ({$ph}) AND clinica_id = ? AND ativo = 1"
+                );
+                $cstmt->execute([...$fones_sem_pac, $clinica_id]);
+                foreach ($cstmt->fetchAll() as $c) {
+                    $conv_map[$c['fone_whatsapp']] = $c;
+                }
+            } catch (Throwable $e) {
+                error_log('[CRM leads conv lookup] ' . $e->getMessage());
+            }
+        }
+    }
+
+    // Aplica tipo_contato e nome do convênio em cada lead
+    foreach ($leads as &$lead) {
+        if ($lead['paciente_id']) {
+            $lead['tipo_contato']  = 'paciente';
+            $lead['convenio_id']   = null;
+            $lead['convenio_nome'] = null;
+        } elseif (isset($conv_map[$lead['telefone']])) {
+            $lead['tipo_contato']  = 'convenio';
+            $lead['convenio_id']   = $conv_map[$lead['telefone']]['id'];
+            $lead['convenio_nome'] = $conv_map[$lead['telefone']]['nome'];
+            $lead['nome']          = $conv_map[$lead['telefone']]['nome'];
+        } else {
+            $lead['tipo_contato']  = 'desconhecido';
+            $lead['convenio_id']   = null;
+            $lead['convenio_nome'] = null;
+        }
+    }
+    unset($lead);
 
     // Buscar tags de cada lead em batch
     $ids = array_column($leads, 'id');

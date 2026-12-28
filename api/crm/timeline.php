@@ -58,42 +58,38 @@ $conv_cols_tl = $conv_table_tl
     ? ", conv.id AS convenio_id, conv.nome AS convenio_nome"
     : ", NULL AS convenio_id, NULL AS convenio_nome";
 
-$conversa = null;
-try {
-    $stmt = $pdo->prepare(
-        "SELECT wc.*,
-                {$nome_expr_tl} AS nome_contato,
-                {$tipo_expr_tl} AS tipo_contato
-                {$conv_cols_tl}
-         FROM whatsapp_conversas wc
-         LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
-         {$conv_join_tl}
-         WHERE wc.id = ? AND wc.clinica_id = ?"
-    );
-    $stmt->execute([$id, $clinica_id]);
-    $conversa = $stmt->fetch();
-} catch (Throwable $e) {
-    error_log('[CRM timeline query] ' . $e->getMessage());
-    // Fallback sem JOIN de convênio
-    $nome_expr_fb = "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+$stmt = $pdo->prepare(
+    "SELECT wc.*, COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome_contato
+     FROM whatsapp_conversas wc
+     LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+     WHERE wc.id = ? AND wc.clinica_id = ?"
+);
+$stmt->execute([$id, $clinica_id]);
+$conversa = $stmt->fetch();
+if (!$conversa) json_error('Contato não encontrado.', 404);
+
+// Enriquece com dados de convênio (lookup separado)
+$tipo_contato  = $conversa['paciente_id'] ? 'paciente' : 'desconhecido';
+$convenio_id   = null;
+$convenio_nome = null;
+if (!$conversa['paciente_id'] && $conv_table_tl) {
     try {
-        $stmt = $pdo->prepare(
-            "SELECT wc.*,
-                    {$nome_expr_fb} AS nome_contato,
-                    CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END AS tipo_contato,
-                    NULL AS convenio_id, NULL AS convenio_nome
-             FROM whatsapp_conversas wc
-             LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
-             WHERE wc.id = ? AND wc.clinica_id = ?"
+        $cstmt = $pdo->prepare(
+            "SELECT id, nome FROM {$conv_table_tl}
+             WHERE fone_whatsapp = ? AND clinica_id = ? AND ativo = 1 LIMIT 1"
         );
-        $stmt->execute([$id, $clinica_id]);
-        $conversa = $stmt->fetch();
-    } catch (Throwable $e2) {
-        error_log('[CRM timeline fallback] ' . $e2->getMessage());
-        json_error('Erro ao carregar timeline.', 500);
+        $cstmt->execute([$conversa['telefone'], $clinica_id]);
+        $conv_row = $cstmt->fetch();
+        if ($conv_row) {
+            $tipo_contato      = 'convenio';
+            $convenio_id       = $conv_row['id'];
+            $convenio_nome     = $conv_row['nome'];
+            $conversa['nome_contato'] = $conv_row['nome'];
+        }
+    } catch (Throwable $e) {
+        error_log('[CRM timeline conv lookup] ' . $e->getMessage());
     }
 }
-if (!$conversa) json_error('Contato não encontrado.', 404);
 
 // Monta itens da timeline a partir do historico JSON
 $historico = [];
@@ -218,9 +214,9 @@ json_ok([
         'nome'               => $conversa['nome_contato'],
         'telefone'           => $conversa['telefone'],
         'paciente_id'        => $conversa['paciente_id'],
-        'tipo_contato'       => $conversa['tipo_contato'] ?? 'desconhecido',
-        'convenio_id'        => $conversa['convenio_id']  ?? null,
-        'convenio_nome'      => $conversa['convenio_nome'] ?? null,
+        'tipo_contato'       => $tipo_contato,
+        'convenio_id'        => $convenio_id,
+        'convenio_nome'      => $convenio_nome,
         'crm_etapa_id'       => $conversa['crm_etapa_id'],
         'ia_pausada'         => (bool)$conversa['ia_pausada'],
         'ultima_msg_direcao' => $conversa['ultima_msg_direcao'],

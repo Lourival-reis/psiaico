@@ -151,6 +151,14 @@ include __DIR__ . '/../components/layout.php';
   padding: 1px 6px;
   white-space: nowrap;
 }
+.lead-card-conv {
+  border-left: 3px solid #f59e0b;
+  background: #fffbeb;
+}
+.lead-row-conv {
+  border-left: 3px solid #f59e0b;
+  background: #fffbeb;
+}
 
 /* Lista */
 .crm-list { display: flex; flex-direction: column; gap: .4rem; }
@@ -741,10 +749,10 @@ function _makeKanbanCol(etapa, leads) {
 
 function _makeCardHtml(lead) {
   const iaPaused  = lead.ia_pausada ? '<span class="ia-badge">IA pausada</span>' : '';
-  const convBadge = lead.tipo_contato === 'convenio'
-    ? `<span class="conv-badge">🏥 Convênio</span>` : '';
+  const isConv    = lead.tipo_contato === 'convenio';
+  const convBadge = isConv ? `<span class="conv-badge">🏥 Convênio</span>` : '';
   return `
-    <div class="lead-card" onclick="abrirDrawer(${lead.id})">
+    <div class="lead-card${isConv ? ' lead-card-conv' : ''}" onclick="abrirDrawer(${lead.id})">
       <div class="lead-card-name">${_esc(lead.nome)}</div>
       <div class="lead-card-phone">${fmtTelefone(lead.telefone)}</div>
       ${lead.ultima_msg_resumo
@@ -768,7 +776,7 @@ function renderLista() {
     return;
   }
   body.innerHTML = _leads.map(l => `
-    <div class="lead-row" onclick="abrirDrawer(${l.id})">
+    <div class="lead-row${l.tipo_contato === 'convenio' ? ' lead-row-conv' : ''}" onclick="abrirDrawer(${l.id})">
       <div>
         <strong>${_esc(l.nome)}</strong>
         ${l.tipo_contato === 'convenio' ? ' <span class="conv-badge">🏥 Convênio</span>' : ''}
