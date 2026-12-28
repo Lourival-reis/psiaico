@@ -169,6 +169,52 @@ function psi_google_criar_evento(array $dados, int $psicologa_id, int $clinica_i
 }
 
 /**
+ * Atualiza o horário de um evento existente via PATCH.
+ * Preserva demais dados do evento. Retorna true em caso de sucesso.
+ */
+function psi_google_atualizar_evento(string $event_id, string $inicio, string $fim, int $psicologa_id, int $clinica_id, PDO $pdo): bool
+{
+    $token = psi_google_get_token($psicologa_id, $clinica_id, $pdo);
+    if (!$token) return false;
+
+    $cfg      = psi_google_config($psicologa_id, $pdo);
+    $calendar = $cfg['calendar_id'] ?: 'primary';
+    $tz       = 'America/Sao_Paulo';
+
+    $ini_dt = new DateTime($inicio, new DateTimeZone($tz));
+    $fim_dt = new DateTime($fim,    new DateTimeZone($tz));
+
+    $body = [
+        'start' => ['dateTime' => $ini_dt->format(DateTime::RFC3339), 'timeZone' => $tz],
+        'end'   => ['dateTime' => $fim_dt->format(DateTime::RFC3339), 'timeZone' => $tz],
+    ];
+
+    $url = 'https://www.googleapis.com/calendar/v3/calendars/'
+         . rawurlencode($calendar) . '/events/' . rawurlencode($event_id);
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CUSTOMREQUEST  => 'PATCH',
+        CURLOPT_POSTFIELDS     => json_encode($body),
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json',
+        ],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code !== 200) {
+        error_log('[GCal PSI] atualizar_evento HTTP ' . $code . ' psi=' . $psicologa_id . ': ' . $resp);
+        return false;
+    }
+    return true;
+}
+
+/**
  * Exclui um evento do calendário pessoal da profissional.
  */
 function psi_google_deletar_evento(string $event_id, int $psicologa_id, int $clinica_id, PDO $pdo): void

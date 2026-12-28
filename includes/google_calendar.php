@@ -269,6 +269,53 @@ function google_criar_evento(array $dados, int $clinica_id, PDO $pdo): ?array
 }
 
 /**
+ * Atualiza o horário de um evento existente via PATCH.
+ * Preserva o link Google Meet e demais dados do evento.
+ * Retorna true em caso de sucesso.
+ */
+function google_atualizar_evento(string $event_id, string $inicio, string $fim, int $clinica_id, PDO $pdo): bool
+{
+    $cfg   = google_config($clinica_id);
+    $token = google_get_token($clinica_id, $pdo);
+    if (!$token) return false;
+
+    $tz       = 'America/Sao_Paulo';
+    $calendar = $cfg['google_calendar_id'] ?: 'primary';
+
+    $ini_dt = new DateTime($inicio, new DateTimeZone($tz));
+    $fim_dt = new DateTime($fim,    new DateTimeZone($tz));
+
+    $body = [
+        'start' => ['dateTime' => $ini_dt->format(DateTime::RFC3339), 'timeZone' => $tz],
+        'end'   => ['dateTime' => $fim_dt->format(DateTime::RFC3339), 'timeZone' => $tz],
+    ];
+
+    $url = 'https://www.googleapis.com/calendar/v3/calendars/'
+         . rawurlencode($calendar) . '/events/' . rawurlencode($event_id);
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CUSTOMREQUEST  => 'PATCH',
+        CURLOPT_POSTFIELDS     => json_encode($body),
+        CURLOPT_HTTPHEADER     => [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json',
+        ],
+        CURLOPT_TIMEOUT => 15,
+    ]);
+    $resp = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code !== 200) {
+        error_log('[Google Calendar] atualizar_evento HTTP ' . $code . ': ' . $resp);
+        return false;
+    }
+    return true;
+}
+
+/**
  * Exclui um evento do Google Calendar. Ignora erros silenciosamente.
  */
 function google_deletar_evento(string $event_id, int $clinica_id, PDO $pdo): void

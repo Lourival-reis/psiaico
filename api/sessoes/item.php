@@ -94,7 +94,7 @@ if ($method === 'PUT') {
 
         // Fetch all non-terminal future sessions of the same contract (including current)
         $stmtSr = $pdo->prepare(
-            "SELECT id, inicio, psicologa_id FROM sessoes
+            "SELECT id, inicio, psicologa_id, google_event_id, google_psi_event_id FROM sessoes
              WHERE contrato_id = ?
                AND DATE(inicio) >= CURDATE()
                AND status NOT IN ('realizada','falta','cancelada_paciente',
@@ -146,6 +146,20 @@ if ($method === 'PUT') {
                 (int)$sr['id'],
             ]);
             $remarcadas++;
+
+            // Atualiza evento no Google Calendar da série
+            try {
+                require_once __DIR__ . '/../../includes/google_calendar.php';
+                require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+                if (!empty($sr['google_event_id'])) {
+                    google_atualizar_evento($sr['google_event_id'], $novo_ini->format('Y-m-d H:i:s'), $novo_fim->format('Y-m-d H:i:s'), $clinica_id, $pdo);
+                }
+                if (!empty($sr['google_psi_event_id'])) {
+                    psi_google_atualizar_evento($sr['google_psi_event_id'], $novo_ini->format('Y-m-d H:i:s'), $novo_fim->format('Y-m-d H:i:s'), (int)$sr['psicologa_id'], $clinica_id, $pdo);
+                }
+            } catch (Throwable $e) {
+                error_log('[Google Calendar serie reschedule] ' . $e->getMessage());
+            }
         }
 
         auditar((string)$payload['sub'], 'remarcar_serie', 'sessoes', $ses['contrato_id'], $antes, [
@@ -256,6 +270,35 @@ if ($method === 'PUT') {
     $stmtD->execute([$id]);
     $depois = $stmtD->fetch();
     auditar((string)$payload['sub'], 'atualizar', 'sessoes', $id, $antes, $depois, $clinica_id);
+
+    // Remarcamento: atualiza eventos no Google Calendar
+    if (!empty($b['inicio'])) {
+        require_once __DIR__ . '/../../includes/google_calendar.php';
+        require_once __DIR__ . '/../../includes/google_calendar_psicologa.php';
+        try {
+            if (!empty($antes['google_event_id'])) {
+                google_atualizar_evento(
+                    $antes['google_event_id'],
+                    $novo_inicio->format('Y-m-d H:i:s'),
+                    $novo_fim->format('Y-m-d H:i:s'),
+                    $clinica_id,
+                    $pdo
+                );
+            }
+            if (!empty($antes['google_psi_event_id'])) {
+                psi_google_atualizar_evento(
+                    $antes['google_psi_event_id'],
+                    $novo_inicio->format('Y-m-d H:i:s'),
+                    $novo_fim->format('Y-m-d H:i:s'),
+                    (int)$ses['psicologa_id'],
+                    $clinica_id,
+                    $pdo
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[Google Calendar reschedule] ' . $e->getMessage());
+        }
+    }
 
     // Cancelamento: remove eventos do Google Calendar
     $status_novo = $b['status'] ?? null;
