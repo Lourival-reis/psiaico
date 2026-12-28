@@ -11,6 +11,26 @@ include __DIR__ . '/../components/layout.php';
 
 <div id="alert-ok" class="alert alert-success hidden">Configurações salvas com sucesso.</div>
 
+<!-- ── Dados da Clínica ────────────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Dados da Clínica</span>
+  </div>
+  <p style="margin:.75rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    O nome da clínica aparece nas mensagens enviadas pelo agente WhatsApp e em documentos impressos.
+  </p>
+  <div class="form-row">
+    <div class="form-group" style="flex:2;min-width:220px;">
+      <label class="form-label">Nome da clínica</label>
+      <input type="text" class="form-control" id="clinica_nome"
+             placeholder="Ex.: Clínica Dra. Mirths Amaro" maxlength="255">
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:.5rem;">
+    <button class="btn btn-primary btn-sm" id="btn-salvar-clinica" onclick="salvarClinica()">Salvar nome</button>
+  </div>
+</div>
+
 <div class="card" style="margin-bottom:1.5rem;">
   <div class="card-header">
     <span class="card-title">Padrões de Telefone</span>
@@ -124,6 +144,25 @@ function toggleSecret(id, btn) {
   else { el.type = 'password'; btn.innerHTML = '&#128065;'; }
 }
 
+// ── Dados da Clínica ───────────────────────────────────────────────────────
+async function carregarClinica() {
+  const res = await get('/clinica/index.php');
+  if (!res?.ok) return;
+  const el = document.getElementById('clinica_nome');
+  if (el) el.value = res.data.nome || '';
+}
+
+async function salvarClinica() {
+  const nome = document.getElementById('clinica_nome').value.trim();
+  if (!nome) { toast('O nome da clínica não pode ser vazio.', 'error'); return; }
+  const btn = document.getElementById('btn-salvar-clinica');
+  btn.disabled = true;
+  const res = await post('/clinica/index.php', { nome });
+  btn.disabled = false;
+  if (res?.ok) toast('Nome da clínica salvo.', 'success');
+  else toast(res?.message || 'Erro ao salvar.', 'error');
+}
+
 async function carregar() {
   const res = await get('/configuracoes/index.php');
   if (!res?.ok) return;
@@ -227,7 +266,7 @@ async function desconectarGoogle() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', carregar);
+document.addEventListener('DOMContentLoaded', () => { carregar(); carregarClinica(); });
 
 // ── Logo ───────────────────────────────────────────────────────────────────────
 function _exibirLogo(url) {
