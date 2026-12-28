@@ -141,6 +141,16 @@ include __DIR__ . '/../components/layout.php';
   border-radius: 4px;
   padding: 1px 5px;
 }
+.conv-badge {
+  font-size: .68rem;
+  font-weight: 600;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
 
 /* Lista */
 .crm-list { display: flex; flex-direction: column; gap: .4rem; }
@@ -730,7 +740,9 @@ function _makeKanbanCol(etapa, leads) {
 }
 
 function _makeCardHtml(lead) {
-  const iaPaused = lead.ia_pausada ? '<span class="ia-badge">IA pausada</span>' : '';
+  const iaPaused  = lead.ia_pausada ? '<span class="ia-badge">IA pausada</span>' : '';
+  const convBadge = lead.tipo_contato === 'convenio'
+    ? `<span class="conv-badge">🏥 Convênio</span>` : '';
   return `
     <div class="lead-card" onclick="abrirDrawer(${lead.id})">
       <div class="lead-card-name">${_esc(lead.nome)}</div>
@@ -739,7 +751,7 @@ function _makeCardHtml(lead) {
         ? `<div class="lead-card-preview">${_esc(lead.ultima_msg_resumo)}</div>`
         : ''}
       <div class="lead-card-footer">
-        <div class="tags-inline">${tagsHtml(lead.tags, 2)}</div>
+        <div class="tags-inline">${convBadge}${tagsHtml(lead.tags, 2)}</div>
         ${iaPaused}
         ${janelaBadge(lead)}
       </div>
@@ -758,7 +770,9 @@ function renderLista() {
   body.innerHTML = _leads.map(l => `
     <div class="lead-row" onclick="abrirDrawer(${l.id})">
       <div>
-        <strong>${_esc(l.nome)}</strong><br>
+        <strong>${_esc(l.nome)}</strong>
+        ${l.tipo_contato === 'convenio' ? ' <span class="conv-badge">🏥 Convênio</span>' : ''}
+        <br>
         <small style="color:var(--text-muted)">${fmtTelefone(l.telefone)}</small>
       </div>
       <div>
@@ -811,8 +825,13 @@ async function abrirDrawer(id) {
 }
 
 function _renderDrawerHeader(lead, etapas, all_tags) {
-  document.getElementById('drawer-nome').textContent     = lead.nome;
-  document.getElementById('drawer-telefone').textContent = fmtTelefone(lead.telefone);
+  document.getElementById('drawer-nome').textContent = lead.nome;
+  const telEl = document.getElementById('drawer-telefone');
+  if (lead.tipo_contato === 'convenio') {
+    telEl.innerHTML = `<span class="conv-badge">🏥 Convênio</span> ${fmtTelefone(lead.telefone)}`;
+  } else {
+    telEl.textContent = fmtTelefone(lead.telefone);
+  }
 
   // Etapas select
   const sel = document.getElementById('drawer-etapa-sel');

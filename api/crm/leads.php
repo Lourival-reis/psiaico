@@ -27,6 +27,20 @@ try {
     if ((int)$r->fetchColumn() > 0) $pac_nome_col = 'nome_registro';
 } catch (Throwable $e) {}
 
+// Detecta tabela de convênios com fone_whatsapp para identificar contatos de convênio
+$conv_table = null;
+foreach (['condicoes_acesso', 'convenios'] as $_ct) {
+    try {
+        $r = $pdo->query(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME   = '{$_ct}'
+               AND COLUMN_NAME  = 'fone_whatsapp'"
+        );
+        if ((int)$r->fetchColumn() > 0) { $conv_table = $_ct; break; }
+    } catch (Throwable $e) {}
+}
+
 if ($method === 'GET') {
     // Filtros
     $etapa_id      = isset($_GET['etapa_id'])   ? (int)$_GET['etapa_id']   : null;
@@ -57,7 +71,12 @@ if ($method === 'GET') {
     }
 
     if ($busca !== '') {
-        $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2)";
+        if ($conv_table) {
+            $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2 OR conv.nome LIKE :busca3)";
+            $params['busca3'] = '%' . $busca . '%';
+        } else {
+            $where[]          = "(p.{$pac_nome_col} LIKE :busca OR wc.telefone LIKE :busca2)";
+        }
         $params['busca']  = '%' . $busca . '%';
         $params['busca2'] = '%' . $busca . '%';
     }
@@ -70,6 +89,20 @@ if ($method === 'GET') {
 
     $where_sql = implode(' AND ', $where);
 
+    // Monta JOIN e campos de convênio condicionalmente
+    $conv_join = $conv_table
+        ? "LEFT JOIN {$conv_table} conv ON conv.fone_whatsapp = wc.telefone AND conv.clinica_id = wc.clinica_id"
+        : '';
+    $nome_expr = $conv_table
+        ? "COALESCE(p.{$pac_nome_col}, conv.nome, wc.telefone)"
+        : "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+    $tipo_expr = $conv_table
+        ? "CASE WHEN p.id IS NOT NULL THEN 'paciente' WHEN conv.id IS NOT NULL THEN 'convenio' ELSE 'desconhecido' END"
+        : "CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END";
+    $conv_cols = $conv_table
+        ? ", conv.id AS convenio_id, conv.nome AS convenio_nome"
+        : ", NULL AS convenio_id, NULL AS convenio_nome";
+
     $sql = "
         SELECT
           wc.id,
@@ -81,12 +114,15 @@ if ($method === 'GET') {
           wc.ultima_msg_resumo,
           wc.atualizado_em,
           wc.criado_em,
-          COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
+          {$nome_expr} AS nome,
+          {$tipo_expr} AS tipo_contato
+          {$conv_cols},
           e.slug   AS etapa_slug,
           e.nome   AS etapa_nome,
           e.cor    AS etapa_cor
         FROM whatsapp_conversas wc
         LEFT JOIN pacientes   p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+        {$conv_join}
         LEFT JOIN crm_etapas  e ON e.id = wc.crm_etapa_id
         WHERE {$where_sql}
         ORDER BY wc.atualizado_em DESC
@@ -104,10 +140,13 @@ if ($method === 'GET') {
                     NULL AS crm_etapa_id, 0 AS ia_pausada,
                     NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
                     wc.atualizado_em, wc.criado_em,
-                    COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome,
+                    {$nome_expr} AS nome,
+                    {$tipo_expr} AS tipo_contato
+                    {$conv_cols},
                     NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
              FROM whatsapp_conversas wc
              LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+             {$conv_join}
              WHERE wc.clinica_id = :clinica_id
              ORDER BY wc.atualizado_em DESC LIMIT 500"
         );

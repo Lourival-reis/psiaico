@@ -33,10 +33,39 @@ try {
     if ((int)$r->fetchColumn() > 0) $pac_nome_col = 'nome_registro';
 } catch (Throwable $e) {}
 
+// Detecta tabela de convênios com fone_whatsapp
+$conv_table_tl = null;
+foreach (['condicoes_acesso', 'convenios'] as $_ct) {
+    try {
+        $r = $pdo->query(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='{$_ct}' AND COLUMN_NAME='fone_whatsapp'"
+        );
+        if ((int)$r->fetchColumn() > 0) { $conv_table_tl = $_ct; break; }
+    } catch (Throwable $e) {}
+}
+
+$conv_join_tl = $conv_table_tl
+    ? "LEFT JOIN {$conv_table_tl} conv ON conv.fone_whatsapp = wc.telefone AND conv.clinica_id = wc.clinica_id"
+    : '';
+$nome_expr_tl = $conv_table_tl
+    ? "COALESCE(p.{$pac_nome_col}, conv.nome, wc.telefone)"
+    : "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+$tipo_expr_tl = $conv_table_tl
+    ? "CASE WHEN p.id IS NOT NULL THEN 'paciente' WHEN conv.id IS NOT NULL THEN 'convenio' ELSE 'desconhecido' END"
+    : "CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END";
+$conv_cols_tl = $conv_table_tl
+    ? ", conv.id AS convenio_id, conv.nome AS convenio_nome"
+    : ", NULL AS convenio_id, NULL AS convenio_nome";
+
 $stmt = $pdo->prepare(
-    "SELECT wc.*, COALESCE(p.{$pac_nome_col}, wc.telefone) AS nome_contato
+    "SELECT wc.*,
+            {$nome_expr_tl} AS nome_contato,
+            {$tipo_expr_tl} AS tipo_contato
+            {$conv_cols_tl}
      FROM whatsapp_conversas wc
      LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+     {$conv_join_tl}
      WHERE wc.id = ? AND wc.clinica_id = ?"
 );
 $stmt->execute([$id, $clinica_id]);
@@ -166,6 +195,9 @@ json_ok([
         'nome'               => $conversa['nome_contato'],
         'telefone'           => $conversa['telefone'],
         'paciente_id'        => $conversa['paciente_id'],
+        'tipo_contato'       => $conversa['tipo_contato'] ?? 'desconhecido',
+        'convenio_id'        => $conversa['convenio_id']  ?? null,
+        'convenio_nome'      => $conversa['convenio_nome'] ?? null,
         'crm_etapa_id'       => $conversa['crm_etapa_id'],
         'ia_pausada'         => (bool)$conversa['ia_pausada'],
         'ultima_msg_direcao' => $conversa['ultima_msg_direcao'],
