@@ -266,7 +266,7 @@ async function desconectarGoogle() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => { carregar(); carregarClinica(); });
+document.addEventListener('DOMContentLoaded', () => { carregar(); carregarClinica(); carregarLogo(); });
 
 // ── Logo ───────────────────────────────────────────────────────────────────────
 function _exibirLogo(url) {
@@ -285,7 +285,6 @@ function _exibirLogo(url) {
   }
 }
 
-// Carrega logo ao iniciar (via configurações)
 async function carregarLogo() {
   const res = await get('/configuracoes/index.php');
   if (!res?.ok) return;
@@ -294,7 +293,6 @@ async function carregarLogo() {
     _exibirLogo((window.APP_BASE || '') + '/' + cfg.logo_path);
   }
 }
-carregarLogo();
 
 document.getElementById('input-logo').addEventListener('change', async (e) => {
   const file = e.target.files[0];
