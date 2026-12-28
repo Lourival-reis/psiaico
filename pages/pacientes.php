@@ -349,8 +349,14 @@ async function editarPac(id) {
   document.getElementById('pac-nome_registro').value     = p.nome_registro || '';
   document.getElementById('pac-nome_social').value       = p.nome_social || '';
   document.getElementById('pac-apelido').value           = p.nome_tratamento && p.nome_tratamento !== p.nome_exibicao.split(' ')[0] ? p.nome_tratamento : '';
-  document.getElementById('pac-cod_pais').value          = p.cod_pais || '55';
-  document.getElementById('pac-telefone_whatsapp').value = p.telefone_whatsapp || '';
+  // Separa DDI do número: telefone_whatsapp pode vir em E.164 (ex: 5531999999999)
+  const _codPais   = String(p.cod_pais || '55').replace(/\D/g, '');
+  const _foneRaw   = String(p.telefone_whatsapp || '').replace(/\D/g, '');
+  const _foneSemDdi = _foneRaw.startsWith(_codPais) && _foneRaw.length > 11
+      ? _foneRaw.slice(_codPais.length)
+      : _foneRaw;
+  document.getElementById('pac-cod_pais').value          = _codPais;
+  document.getElementById('pac-telefone_whatsapp').value = _foneSemDdi;
   document.getElementById('pac-email').value             = p.email || '';
   document.getElementById('pac-data_nascimento').value   = p.data_nascimento || '';
   document.getElementById('pac-genero').value            = p.genero || '';

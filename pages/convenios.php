@@ -35,6 +35,17 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<style>
+.conv-tab {
+  background: none; border: none; padding: .55rem 1rem;
+  font-size: .875rem; color: var(--text-muted); cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -2px;
+  font-weight: 500; transition: color .15s;
+}
+.conv-tab:hover { color: var(--text); }
+.conv-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+</style>
+
 <!-- Modal Convênio -->
 <div class="modal-overlay" id="modal-conv">
   <div class="modal" style="max-width:680px;">
@@ -43,97 +54,110 @@ include __DIR__ . '/../components/layout.php';
       <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-conv')">✕</button>
     </div>
     <form id="form-conv">
-      <div class="modal-body" style="max-height:75vh;overflow-y:auto;">
+      <!-- Abas -->
+      <div style="display:flex;border-bottom:2px solid var(--border);padding:0 1.25rem;gap:.25rem;">
+        <button type="button" class="conv-tab active" data-tab="dados"         onclick="setConvTab('dados')">Dados Gerais</button>
+        <button type="button" class="conv-tab"        data-tab="valores"       onclick="setConvTab('valores')">Valores</button>
+        <button type="button" class="conv-tab"        data-tab="profissionais" onclick="setConvTab('profissionais')">Profissionais</button>
+      </div>
+
+      <div class="modal-body" style="max-height:68vh;overflow-y:auto;">
         <input type="hidden" id="conv-id">
 
-        <!-- Dados gerais -->
-        <div class="form-group">
-          <label class="form-label">Nome *</label>
-          <input type="text" class="form-control" id="conv-nome" required>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <!-- ── Aba: Dados Gerais ── -->
+        <div id="conv-tab-dados">
           <div class="form-group">
-            <label class="form-label">Categoria</label>
-            <select class="form-control" id="conv-categoria">
-              <option value="plano_saude">Plano de Saúde</option>
-              <option value="plataforma">Plataforma</option>
-              <option value="empresa">Empresa</option>
-              <option value="outro" selected>Outro</option>
-            </select>
+            <label class="form-label">Nome *</label>
+            <input type="text" class="form-control" id="conv-nome" required>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+            <div class="form-group">
+              <label class="form-label">Categoria</label>
+              <select class="form-control" id="conv-categoria">
+                <option value="plano_saude">Plano de Saúde</option>
+                <option value="plataforma">Plataforma</option>
+                <option value="empresa">Empresa</option>
+                <option value="outro" selected>Outro</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Forma de Cobrança *</label>
+              <select class="form-control" id="conv-forma_cobranca" required>
+                <option value="paciente_paga_clinica">Paciente paga clínica</option>
+                <option value="convenio_paga_clinica">Convênio paga clínica</option>
+                <option value="coparticipacao">Coparticipação</option>
+                <option value="pago_na_plataforma">Pago na plataforma</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+            <div class="form-group">
+              <label class="form-label">Encaminhamento</label>
+              <select class="form-control" id="conv-encaminhamento">
+                <option value="agente">Agente (auto)</option>
+                <option value="humano">Humano</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Prazo Pagamento (dias)</label>
+              <input type="number" class="form-control" id="conv-prazo_pagamento_dias" min="0">
+            </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Forma de Cobrança *</label>
-            <select class="form-control" id="conv-forma_cobranca" required>
-              <option value="paciente_paga_clinica">Paciente paga clínica</option>
-              <option value="convenio_paga_clinica">Convênio paga clínica</option>
-              <option value="coparticipacao">Coparticipação</option>
-              <option value="pago_na_plataforma">Pago na plataforma</option>
-            </select>
+            <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;">
+              <input type="checkbox" id="conv-exige_autorizacao">
+              Exige autorização prévia
+            </label>
           </div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
-          <div class="form-group">
-            <label class="form-label">Encaminhamento</label>
-            <select class="form-control" id="conv-encaminhamento">
-              <option value="agente">Agente (auto)</option>
-              <option value="humano">Humano</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Prazo Pagamento (dias)</label>
-            <input type="number" class="form-control" id="conv-prazo_pagamento_dias" min="0">
-          </div>
-        </div>
-        <div class="form-group">
-          <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;">
-            <input type="checkbox" id="conv-exige_autorizacao">
-            Exige autorização prévia
-          </label>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
-          <div class="form-group">
-            <label class="form-label">Vencimento do Contrato</label>
-            <input type="date" class="form-control" id="conv-data_vencimento_contrato">
-            <div class="form-hint">Data em que o contrato expira.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+            <div class="form-group">
+              <label class="form-label">Vencimento do Contrato</label>
+              <input type="date" class="form-control" id="conv-data_vencimento_contrato">
+              <div class="form-hint">Data em que o contrato expira.</div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">WhatsApp de Contato</label>
+              <input type="text" class="form-control" id="conv-fone_whatsapp"
+                     placeholder="5531999999999" maxlength="20">
+              <div class="form-hint">Número com código do país (sem + ou espaços).</div>
+            </div>
           </div>
           <div class="form-group">
-            <label class="form-label">WhatsApp de Contato</label>
-            <input type="text" class="form-control" id="conv-fone_whatsapp"
-                   placeholder="5531999999999" maxlength="20">
-            <div class="form-hint">Número com código do país (sem + ou espaços).</div>
+            <label class="form-label">Instruções para o Agente</label>
+            <textarea class="form-control" id="conv-instrucoes_agente" rows="3"
+              placeholder="Ex.: paciente não paga copay; cobrar apenas R$30 de coparticipação…"></textarea>
           </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Instruções para o Agente</label>
-          <textarea class="form-control" id="conv-instrucoes_agente" rows="3"
-            placeholder="Ex.: paciente não paga copay; cobrar apenas R$30 de coparticipação…"></textarea>
         </div>
 
-        <!-- ── Seção Preços (só em edição) ── -->
-        <div id="secao-precos" style="display:none;margin-top:1.5rem;">
-          <div style="border-top:1px solid var(--border);padding-top:1.25rem;">
+        <!-- ── Aba: Valores ── -->
+        <div id="conv-tab-valores" style="display:none;">
+          <div id="conv-valores-novo" style="text-align:center;color:var(--text-muted);padding:2.5rem 0;">
+            Salve o convênio primeiro para configurar os valores.
+          </div>
+          <div id="conv-valores-edit" style="display:none;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:.75rem;">
               <h3 style="font-size:.95rem;font-weight:600;margin:0;color:var(--text);">Preços por Tipo de Atendimento</h3>
               <small style="color:var(--text-muted);">Valor 0,00 = não cobrado / a combinar</small>
             </div>
-            <div id="tabela-precos-wrap">
-              <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
-                <thead>
-                  <tr style="background:var(--surface-alt,#f7f7f7);">
-                    <th style="padding:6px 10px;text-align:left;color:var(--text-muted);font-weight:500;">Tipo</th>
-                    <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Paciente (R$)</th>
-                    <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Convênio (R$)</th>
-                  </tr>
-                </thead>
-                <tbody id="tbody-precos"></tbody>
-              </table>
-            </div>
+            <table style="width:100%;border-collapse:collapse;font-size:.85rem;">
+              <thead>
+                <tr style="background:var(--surface-alt,#f7f7f7);">
+                  <th style="padding:6px 10px;text-align:left;color:var(--text-muted);font-weight:500;">Tipo</th>
+                  <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Paciente (R$)</th>
+                  <th style="padding:6px 10px;text-align:right;color:var(--text-muted);font-weight:500;">Valor Convênio (R$)</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-precos"></tbody>
+            </table>
           </div>
         </div>
 
-        <!-- ── Seção Profissionais (só em edição) ── -->
-        <div id="secao-profissionais" style="display:none;margin-top:1.25rem;">
-          <div style="border-top:1px solid var(--border);padding-top:1.25rem;">
+        <!-- ── Aba: Profissionais ── -->
+        <div id="conv-tab-profissionais" style="display:none;">
+          <div id="conv-psis-novo" style="text-align:center;color:var(--text-muted);padding:2.5rem 0;">
+            Salve o convênio primeiro para vincular profissionais.
+          </div>
+          <div id="conv-psis-edit" style="display:none;">
             <h3 style="font-size:.95rem;font-weight:600;margin:0 0 .75rem;color:var(--text);">Profissionais que Atendem</h3>
             <div id="lista-profissionais"
                  style="display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;"></div>
@@ -202,6 +226,15 @@ async function carregarConv() {
   `).join('');
 }
 
+// ── Troca de aba ────────────────────────────────────────────────────────────
+function setConvTab(tab) {
+  ['dados','valores','profissionais'].forEach(t => {
+    document.getElementById(`conv-tab-${t}`).style.display = t === tab ? '' : 'none';
+    document.querySelectorAll(`.conv-tab[data-tab="${t}"]`)
+      .forEach(btn => btn.classList.toggle('active', t === tab));
+  });
+}
+
 // ── Abre modal de edição ─────────────────────────────────────────────────────
 async function editarConv(id) {
   // Carrega dados do convênio (já inclui convenio_valores e psicologa_convenios)
@@ -231,14 +264,17 @@ async function editarConv(id) {
   document.getElementById('conv-instrucoes_agente').value           = c.instrucoes_agente || '';
   document.getElementById('modal-conv-title').textContent           = 'Editar Convênio';
 
-  // Seção Preços
+  // Aba Valores — mostrar tabela
   _renderPrecos(c.convenio_valores || []);
-  document.getElementById('secao-precos').style.display = '';
+  document.getElementById('conv-valores-novo').style.display  = 'none';
+  document.getElementById('conv-valores-edit').style.display  = '';
 
-  // Seção Profissionais
+  // Aba Profissionais — mostrar checkboxes
   _renderProfissionais(c.psicologa_convenios || []);
-  document.getElementById('secao-profissionais').style.display = '';
+  document.getElementById('conv-psis-novo').style.display = 'none';
+  document.getElementById('conv-psis-edit').style.display = '';
 
+  setConvTab('dados');
   openModal('modal-conv');
 }
 
@@ -352,11 +388,8 @@ document.getElementById('form-conv').addEventListener('submit', async (e) => {
 
   // Inclui preços e profissionais somente ao editar
   if (id) {
-    const editandoPrecos = document.getElementById('secao-precos').style.display !== 'none';
-    if (editandoPrecos) {
-      body.valores       = _coletarValores();
-      body.psicologa_ids = _coletarPsicologaIds();
-    }
+    body.valores       = _coletarValores();
+    body.psicologa_ids = _coletarPsicologaIds();
   }
 
   const r = id
@@ -380,8 +413,11 @@ if (Auth.user?.perfil === 'admin') {
       document.getElementById('conv-id').value='';
       document.getElementById('form-conv').reset();
       document.getElementById('modal-conv-title').textContent='Novo Convênio';
-      document.getElementById('secao-precos').style.display='none';
-      document.getElementById('secao-profissionais').style.display='none';
+      document.getElementById('conv-valores-novo').style.display='';
+      document.getElementById('conv-valores-edit').style.display='none';
+      document.getElementById('conv-psis-novo').style.display='';
+      document.getElementById('conv-psis-edit').style.display='none';
+      setConvTab('dados');
       openModal('modal-conv')
     ">+ Novo Convênio</button>`;
 }
