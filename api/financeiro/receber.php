@@ -19,12 +19,15 @@ fin_ensure_schema($pdo);
 
 // ── GET — lista de sessões a receber ─────────────────────────────────────────
 if ($method === 'GET') {
-    $di         = $_GET['data_inicio'] ?? date('Y-m-01');
-    $df         = $_GET['data_fim']    ?? date('Y-m-t');
+    $di         = $_GET['data_inicio'] ?? date('Y-m-d', strtotime('-7 days'));
+    $df         = $_GET['data_fim']    ?? date('Y-m-d', strtotime('+21 days'));
     $psi_id     = !empty($_GET['psicologa_id']) ? (int)$_GET['psicologa_id'] : null;
     $status_pag = $_GET['status_pag'] ?? '';
 
-    $where        = ["DATE(s.inicio) BETWEEN ? AND ?", "s.status = 'realizada'"];
+    $where        = [
+        "DATE(s.inicio) BETWEEN ? AND ?",
+        "s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada','falta')"
+    ];
     $where_params = [$clinica_id, $di, $df];
 
     if ($psi_id) {
@@ -33,7 +36,7 @@ if ($method === 'GET') {
     }
 
     $sql = "
-        SELECT s.id, s.inicio, s.fim, s.status,
+        SELECT s.id, s.inicio, s.fim, s.status AS status_sessao,
                s.valor_paciente, s.valor_terceiro,
                p.nome_registro AS paciente_nome,
                ps.nome_exibicao AS psicologa_nome,

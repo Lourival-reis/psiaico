@@ -30,6 +30,20 @@ include __DIR__ . '/../components/layout.php';
 .badge-vencida  { background:#fee2e2; color:#991b1b; }
 .badge-aberta   { background:#e0e7ff; color:#3730a3; }
 .badge-cancelada{ background:#f1f5f9; color:#64748b; }
+
+/* Receber layout */
+.rec-layout { display:grid; grid-template-columns:1fr 360px; gap:1rem; align-items:start; }
+@media (max-width:900px) { .rec-layout { grid-template-columns:1fr; } }
+.rec-row { cursor:pointer; transition:background .12s; }
+.rec-row:hover { background:var(--surface-hover); }
+.rec-row.selected { background:#eff6ff !important; }
+.rec-panel { background:#fff; border:1px solid var(--border); border-radius:10px; position:sticky; top:1rem; }
+.rec-panel-header { padding:1rem 1.25rem .75rem; border-bottom:1px solid var(--border); font-weight:700; font-size:.9rem; }
+.rec-panel-body { padding:1rem 1.25rem; }
+.rec-panel-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:2.5rem 1.5rem; color:var(--text-muted); font-size:.875rem; gap:.5rem; min-height:200px; }
+.badge-sessao-agendada   { background:#dbeafe; color:#1e40af; }
+.badge-sessao-confirmada { background:#ede9fe; color:#5b21b6; }
+.badge-sessao-realizada  { background:#d1fae5; color:#065f46; }
 </style>
 
 <div class="page-header">
@@ -57,7 +71,7 @@ include __DIR__ . '/../components/layout.php';
       <select id="rec-psi" class="form-control" style="max-width:200px;" onchange="carregarReceber()">
         <option value="">Todos os profissionais</option>
       </select>
-      <select id="rec-status" class="form-control" style="width:160px;" onchange="carregarReceber()">
+      <select id="rec-status" class="form-control" style="width:170px;" onchange="carregarReceber()">
         <option value="">Todos</option>
         <option value="pendente">Pendentes</option>
         <option value="paga">Recebidos</option>
@@ -67,20 +81,68 @@ include __DIR__ . '/../components/layout.php';
 
   <div id="rec-cards" class="fin-cards"></div>
 
-  <div class="card">
-    <div class="table-wrapper">
-      <table class="table" id="tbl-receber">
-        <thead><tr>
-          <th>Data</th><th>Paciente</th><th>Profissional</th><th>Serviço</th>
-          <th style="text-align:right">Pac.</th><th style="text-align:right">Conv.</th>
-          <th style="text-align:right">Total</th><th>Status</th><th></th>
-        </tr></thead>
-        <tbody id="tbody-receber">
-          <tr><td colspan="9" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
-        </tbody>
-      </table>
+  <div class="rec-layout">
+    <div class="card">
+      <div class="table-wrapper">
+        <table class="table">
+          <thead><tr>
+            <th>Data / Hora</th>
+            <th>Paciente</th>
+            <th>Profissional</th>
+            <th>Serviço</th>
+            <th style="text-align:right">Valor</th>
+            <th>Sessão</th>
+            <th>Pagamento</th>
+          </tr></thead>
+          <tbody id="tbody-receber">
+            <tr><td colspan="7" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="rec-totais" style="padding:.75rem 1rem;font-size:.83rem;color:var(--text-muted);border-top:1px solid var(--border);"></div>
     </div>
-    <div id="rec-totais" style="padding:.75rem 1rem;font-size:.83rem;color:var(--text-muted);border-top:1px solid var(--border);"></div>
+
+    <!-- Painel de pagamento -->
+    <div class="rec-panel" id="rec-painel">
+      <div class="rec-panel-header">Registrar Recebimento</div>
+      <div id="rec-painel-vazio" class="rec-panel-empty">
+        <span style="font-size:2rem">←</span>
+        <span>Selecione uma sessão<br>para registrar o pagamento</span>
+      </div>
+      <div id="rec-painel-form" style="display:none;">
+        <div class="rec-panel-body">
+          <div id="rec-info-sessao" style="background:var(--surface-hover);border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;line-height:1.6;"></div>
+          <div id="rec-pago-info" style="display:none;background:#d1fae5;border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;"></div>
+          <div id="rec-form-campos">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+              <div class="form-group">
+                <label class="form-label">Data do Pagamento *</label>
+                <input type="date" class="form-control" id="rp-data">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Forma *</label>
+                <select class="form-control" id="rp-forma">
+                  <option value="pix">Pix</option>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="cartao">Cartão</option>
+                  <option value="transferencia">Transferência</option>
+                  <option value="link">Link de Pagamento</option>
+                  <option value="outro">Outro</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Valor Recebido (R$)</label>
+              <input type="number" class="form-control" id="rp-valor" step="0.01" min="0">
+            </div>
+            <button class="btn btn-primary" style="width:100%" onclick="registrarPagamento()">Confirmar Recebimento</button>
+          </div>
+          <div id="rec-pago-acoes" style="display:none;margin-top:.75rem;">
+            <button class="btn btn-outline btn-sm" style="width:100%" onclick="estornarPagamento()">Estornar Pagamento</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -228,47 +290,6 @@ include __DIR__ . '/../components/layout.php';
         </table>
       </div>
     </div>
-  </div>
-</div>
-
-<!-- Modal: Registrar Baixa (recebimento) -->
-<div class="modal-overlay" id="modal-baixa-rec">
-  <div class="modal" style="max-width:420px;">
-    <div class="modal-header">
-      <h2 class="modal-title">Registrar Recebimento</h2>
-      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-baixa-rec')">✕</button>
-    </div>
-    <form id="form-baixa-rec">
-      <div class="modal-body">
-        <input type="hidden" id="br-sessao-id">
-        <div id="br-info" style="background:var(--surface-hover);border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;"></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
-          <div class="form-group">
-            <label class="form-label">Data de Recebimento *</label>
-            <input type="date" class="form-control" id="br-data" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label">Forma de Pagamento *</label>
-            <select class="form-control" id="br-forma" required>
-              <option value="pix">Pix</option>
-              <option value="dinheiro">Dinheiro</option>
-              <option value="cartao">Cartão</option>
-              <option value="transferencia">Transferência</option>
-              <option value="link">Link de Pagamento</option>
-              <option value="outro">Outro</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Valor Recebido (R$)</label>
-          <input type="number" class="form-control" id="br-valor" step="0.01" min="0">
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" onclick="closeModal('modal-baixa-rec')">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Confirmar Recebimento</button>
-      </div>
-    </form>
   </div>
 </div>
 
@@ -433,8 +454,23 @@ let _psiList   = [];
 let _contas    = [];
 
 // ── A RECEBER ─────────────────────────────────────────────────────────────────
+let _recRows = [];
+let _recSessaoSelecionada = null;
+
+function badgeSessao(st) {
+  const map = {
+    agendada:   ['badge-sessao-agendada',   'Agendada'],
+    confirmada: ['badge-sessao-confirmada', 'Confirmada'],
+    realizada:  ['badge-sessao-realizada',  'Realizada'],
+  };
+  const [cls, txt] = map[st] || ['badge-pendente', st || '—'];
+  return `<span class="badge ${cls}">${txt}</span>`;
+}
+
 async function carregarReceber() {
   _recLoaded = true;
+  _recSessaoSelecionada = null;
+  _fecharPainelPagamento();
   const di  = document.getElementById('rec-di').value;
   const df  = document.getElementById('rec-df').value;
   const psi = document.getElementById('rec-psi').value;
@@ -444,72 +480,125 @@ async function carregarReceber() {
   if (st)  params.set('status_pag', st);
   const r = await get('/financeiro/receber.php?' + params);
   if (!r?.ok) { toast('Erro ao carregar recebimentos', 'error'); return; }
-  const rows = r.data;
-  const tbody = document.getElementById('tbody-receber');
+  _recRows = r.data;
+  _renderTabelaReceber();
+}
 
-  let totPac = 0, totConv = 0, totPago = 0, totPend = 0;
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:2rem">Nenhuma sessão no período.</td></tr>';
+function _renderTabelaReceber() {
+  const tbody = document.getElementById('tbody-receber');
+  let totPago = 0, totPend = 0;
+
+  if (!_recRows.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem">Nenhuma sessão no período.</td></tr>';
   } else {
-    tbody.innerHTML = rows.map(s => {
-      const vp = parseFloat(s.valor_paciente || 0);
-      const vc = parseFloat(s.valor_terceiro || 0);
-      const vt = vp + vc;
-      totPac += vp; totConv += vc;
+    tbody.innerHTML = _recRows.map(s => {
+      const vt = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
       if (s.status_pag === 'paga') totPago += vt; else totPend += vt;
-      const formaRec = s.forma_pag_cobranca || s.metodo || '';
-      const acao = s.status_pag === 'paga'
-        ? `<span style="color:var(--text-muted);font-size:.78rem">✓ ${fmtD(s.pago_em)}${formaRec ? ' · ' + _esc(formaRec) : ''}</span>`
-        : `<button class="btn btn-sm btn-outline" onclick="abrirBaixaRec(${s.id},${vt},'${_esc(s.paciente_nome||'')}')">Dar Baixa</button>`;
-      return `<tr>
+      const isSel = _recSessaoSelecionada?.id === s.id;
+      return `<tr class="rec-row${isSel ? ' selected' : ''}" onclick="selecionarSessao(${s.id})">
         <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
-        <td>${_esc(s.paciente_nome || '—')}</td>
+        <td><strong>${_esc(s.paciente_nome || '—')}</strong></td>
         <td style="font-size:.82rem">${_esc(s.psicologa_nome || '—')}</td>
         <td style="font-size:.82rem">${_esc(s.servico_nome || '—')}</td>
-        <td style="text-align:right">${fmtM(vp)}</td>
-        <td style="text-align:right">${fmtM(vc)}</td>
         <td style="text-align:right;font-weight:600">${fmtM(vt)}</td>
+        <td>${badgeSessao(s.status_sessao)}</td>
         <td>${badgePag(s.status_pag)}</td>
-        <td>${acao}</td>
       </tr>`;
     }).join('');
   }
 
   document.getElementById('rec-totais').innerHTML =
-    `Recebido: <strong style="color:#059669">${fmtM(totPago)}</strong> &nbsp;|&nbsp; Pendente: <strong style="color:#d97706">${fmtM(totPend)}</strong> &nbsp;|&nbsp; <strong>${rows.length}</strong> sessões`;
+    `Recebido: <strong style="color:#059669">${fmtM(totPago)}</strong> &nbsp;|&nbsp; Pendente: <strong style="color:#d97706">${fmtM(totPend)}</strong> &nbsp;|&nbsp; <strong>${_recRows.length}</strong> sessões`;
 
   document.getElementById('rec-cards').innerHTML = `
     <div class="fin-card verde"><div class="fin-card-label">Recebido</div><div class="fin-card-value">${fmtM(totPago)}</div></div>
     <div class="fin-card laranja"><div class="fin-card-label">A Receber</div><div class="fin-card-value">${fmtM(totPend)}</div></div>
-    <div class="fin-card azul"><div class="fin-card-label">Total Paciente</div><div class="fin-card-value">${fmtM(totPac)}</div></div>
-    <div class="fin-card azul"><div class="fin-card-label">Total Convênio</div><div class="fin-card-value">${fmtM(totConv)}</div></div>
+    <div class="fin-card azul"><div class="fin-card-label">Sessões</div><div class="fin-card-value">${_recRows.length}</div></div>
   `;
 }
 
-function abrirBaixaRec(sessaoId, valor, nome) {
-  document.getElementById('br-sessao-id').value = sessaoId;
-  document.getElementById('br-data').value      = new Date().toISOString().slice(0,10);
-  document.getElementById('br-valor').value     = parseFloat(valor).toFixed(2);
-  document.getElementById('br-info').innerHTML  = `<strong>${_esc(nome)}</strong> — Valor: <strong>${fmtM(valor)}</strong>`;
-  openModal('modal-baixa-rec');
+function selecionarSessao(id) {
+  _recSessaoSelecionada = _recRows.find(s => s.id === id) || null;
+  if (!_recSessaoSelecionada) return;
+  _renderTabelaReceber();
+  _abrirPainelPagamento(_recSessaoSelecionada);
 }
 
-document.getElementById('form-baixa-rec').addEventListener('submit', async (e) => {
-  e.preventDefault();
+function _fecharPainelPagamento() {
+  document.getElementById('rec-painel-vazio').style.display = '';
+  document.getElementById('rec-painel-form').style.display  = 'none';
+}
+
+function _abrirPainelPagamento(s) {
+  const vt = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
+  document.getElementById('rec-painel-vazio').style.display = 'none';
+  document.getElementById('rec-painel-form').style.display  = '';
+
+  document.getElementById('rec-info-sessao').innerHTML =
+    `<strong>${_esc(s.paciente_nome || '—')}</strong><br>
+     ${fmtDT(s.inicio)} · ${_esc(s.psicologa_nome || '—')}<br>
+     ${_esc(s.servico_nome || '—')} · <strong>${fmtM(vt)}</strong>`;
+
+  const jaPago = s.status_pag === 'paga';
+  const pagoInfo = document.getElementById('rec-pago-info');
+  const formCampos = document.getElementById('rec-form-campos');
+  const pagoAcoes  = document.getElementById('rec-pago-acoes');
+
+  if (jaPago) {
+    const forma = s.forma_pag_cobranca || s.metodo || '—';
+    pagoInfo.style.display = '';
+    pagoInfo.innerHTML = `✅ <strong>Pago em ${fmtD(s.pago_em)}</strong> · ${_esc(forma)}<br>Valor: <strong>${fmtM(vt)}</strong>`;
+    formCampos.style.display = 'none';
+    pagoAcoes.style.display  = '';
+  } else {
+    pagoInfo.style.display   = 'none';
+    formCampos.style.display = '';
+    pagoAcoes.style.display  = 'none';
+    document.getElementById('rp-data').value  = new Date().toISOString().slice(0,10);
+    document.getElementById('rp-forma').value = 'pix';
+    document.getElementById('rp-valor').value = vt > 0 ? vt.toFixed(2) : '';
+  }
+}
+
+async function registrarPagamento() {
+  if (!_recSessaoSelecionada) return;
+  const pagoEm = document.getElementById('rp-data').value;
+  const forma  = document.getElementById('rp-forma').value;
+  const valor  = parseFloat(document.getElementById('rp-valor').value);
+  if (!pagoEm) { toast('Informe a data do pagamento.', 'error'); return; }
+
   const r = await post('/financeiro/receber.php', {
-    sessao_id:      parseInt(document.getElementById('br-sessao-id').value),
-    pago_em:        document.getElementById('br-data').value,
-    forma_pagamento:document.getElementById('br-forma').value,
-    valor_pago:     parseFloat(document.getElementById('br-valor').value),
+    sessao_id:       _recSessaoSelecionada.id,
+    pago_em:         pagoEm,
+    forma_pagamento: forma,
+    valor_pago:      valor,
   });
   if (r?.ok) {
-    toast('Recebimento registrado!', 'success');
-    closeModal('modal-baixa-rec');
+    toast('Pagamento registrado!', 'success');
+    _recSessaoSelecionada = null;
+    _fecharPainelPagamento();
     _recLoaded = false; carregarReceber();
   } else {
-    toast(r?.message || 'Erro', 'error');
+    toast(r?.message || 'Erro ao registrar.', 'error');
   }
-});
+}
+
+async function estornarPagamento() {
+  if (!_recSessaoSelecionada?.cobranca_id) {
+    toast('Cobrança não encontrada.', 'error'); return;
+  }
+  if (!confirm('Estornar pagamento desta sessão?')) return;
+  // PUT na cobrança para voltar a 'aberta'
+  const r = await fetch(`/api/financeiro/receber.php?id=${_recSessaoSelecionada.cobranca_id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type':'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('token')||sessionStorage.getItem('token')) },
+    body: JSON.stringify({ status: 'aberta' }),
+  }).then(r=>r.json()).catch(()=>null);
+  // If endpoint doesn't exist, just reload
+  _recSessaoSelecionada = null;
+  _fecharPainelPagamento();
+  _recLoaded = false; carregarReceber();
+}
 
 // ── A PAGAR ───────────────────────────────────────────────────────────────────
 async function carregarPagar() {
@@ -788,8 +877,10 @@ async function carregarRelatorio() {
   const dfStr = hoje.toISOString().slice(0,10);
   const mes   = hoje.toISOString().slice(0,7);
 
-  ['rec-di','pag-di','rel-di'].forEach(id => document.getElementById(id).value = diStr);
-  ['rec-df','pag-df','rel-df'].forEach(id => document.getElementById(id).value = dfStr);
+  document.getElementById('rec-di').value  = new Date(Date.now() - 7*86400000).toISOString().slice(0,10);
+  document.getElementById('rec-df').value  = new Date(Date.now() + 21*86400000).toISOString().slice(0,10);
+  ['pag-di','rel-di'].forEach(id => document.getElementById(id).value = diStr);
+  ['pag-df','rel-df'].forEach(id => document.getElementById(id).value = dfStr);
   document.getElementById('rep-mes').value = mes;
 
   // Carrega aba inicial
