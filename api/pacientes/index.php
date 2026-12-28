@@ -15,14 +15,14 @@ $pdo        = db();
 $perfil     = $payload['perfil'];
 $clinica_id = clinica_id($payload);
 
-if ($method === 'GET') {
-    // v2: paciente_condicoes + condicoes_acesso; v1: convenio_id direto + convenios
-    $usando_v2 = false;
-    try {
-        $pdo->query('SELECT 1 FROM paciente_condicoes LIMIT 0');
-        $usando_v2 = true;
-    } catch (Throwable $e) {}
+// Detecta schema v2 (paciente_condicoes) ou v1 — precisa estar fora dos blocos GET/POST
+$usando_v2 = false;
+try {
+    $pdo->query('SELECT 1 FROM paciente_condicoes LIMIT 0');
+    $usando_v2 = true;
+} catch (Throwable $e) {}
 
+if ($method === 'GET') {
     if ($usando_v2) {
         $sql    = 'SELECT p.*,
                           pc.condicao_id  AS convenio_id,
