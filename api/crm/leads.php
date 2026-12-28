@@ -134,24 +134,30 @@ if ($method === 'GET') {
         $stmt->execute($params);
         $leads = $stmt->fetchAll();
     } catch (Throwable $e) {
-        // Colunas CRM ainda não existem — retorna só id/telefone/nome sem campos de CRM
-        $leads = $pdo->prepare(
-            "SELECT wc.id, wc.telefone, wc.paciente_id,
-                    NULL AS crm_etapa_id, 0 AS ia_pausada,
-                    NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
-                    wc.atualizado_em, wc.criado_em,
-                    {$nome_expr} AS nome,
-                    {$tipo_expr} AS tipo_contato
-                    {$conv_cols},
-                    NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
-             FROM whatsapp_conversas wc
-             LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
-             {$conv_join}
-             WHERE wc.clinica_id = :clinica_id
-             ORDER BY wc.atualizado_em DESC LIMIT 500"
-        );
-        $leads->execute(['clinica_id' => $clinica_id]);
-        $leads = $leads->fetchAll();
+        error_log('[CRM leads query] ' . $e->getMessage() . ' | SQL: ' . preg_replace('/\s+/', ' ', $sql));
+        // Fallback minimal: sem JOIN de convênio, sem colunas CRM — garante que pelo menos lista contatos
+        $nome_expr_fb = "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+        try {
+            $fb = $pdo->prepare(
+                "SELECT wc.id, wc.telefone, wc.paciente_id,
+                        NULL AS crm_etapa_id, 0 AS ia_pausada,
+                        NULL AS ultima_msg_direcao, NULL AS ultima_msg_resumo,
+                        wc.atualizado_em, wc.criado_em,
+                        {$nome_expr_fb} AS nome,
+                        CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END AS tipo_contato,
+                        NULL AS convenio_id, NULL AS convenio_nome,
+                        NULL AS etapa_slug, NULL AS etapa_nome, NULL AS etapa_cor
+                 FROM whatsapp_conversas wc
+                 LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+                 WHERE wc.clinica_id = :clinica_id
+                 ORDER BY wc.atualizado_em DESC LIMIT 500"
+            );
+            $fb->execute(['clinica_id' => $clinica_id]);
+            $leads = $fb->fetchAll();
+        } catch (Throwable $e2) {
+            error_log('[CRM leads fallback] ' . $e2->getMessage());
+            json_error('Erro ao carregar contatos.', 500);
+        }
     }
 
     // Buscar tags de cada lead em batch
