@@ -40,4 +40,5 @@ jobs:
             sql/*.sql
             .claude/**
             api/diag.php
+            api/**/diag*.php
             *.md
