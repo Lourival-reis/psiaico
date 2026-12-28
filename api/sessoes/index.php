@@ -161,6 +161,10 @@ if ($method === 'POST') {
         $contrato_id = (int)$pdo->lastInsertId();
     }
 
+    // Operador pode sobrescrever os valores definidos na oferta no agendamento manual
+    if (isset($b['valor_paciente'])) $valor_paciente = max(0, (float)$b['valor_paciente']);
+    if (isset($b['valor_terceiro'])) $valor_terceiro  = max(0, (float)$b['valor_terceiro']);
+
     // 3. Calculate fim
     $inicio_dt = new DateTime($inicio_str);
     $fim_dt    = clone $inicio_dt;

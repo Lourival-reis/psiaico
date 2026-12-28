@@ -108,6 +108,38 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- Modal editar valores financeiros -->
+<div class="modal-overlay" id="modal-fin-edit">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header">
+      <span class="modal-title">Editar Valores Financeiros</span>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-fin-edit')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+        <div class="form-group">
+          <label class="form-label">Valor Paciente (R$)</label>
+          <input type="number" class="form-control" id="fe-vp" step="0.01" min="0">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Valor Convênio (R$)</label>
+          <input type="number" class="form-control" id="fe-vt" step="0.01" min="0">
+        </div>
+      </div>
+      <div class="form-group" id="fe-serie-grupo" style="display:none;border-top:1px solid var(--border);padding-top:.75rem;">
+        <label style="display:flex;align-items:center;gap:.5rem;cursor:pointer;font-size:.88rem;">
+          <input type="checkbox" id="fe-aplicar-serie">
+          <span>Replicar para todas as sessões futuras da série</span>
+        </label>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-fin-edit')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarFinanceiro()">Salvar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal registrar sessão realizada -->
 <div class="modal-overlay" id="modal-realizada">
   <div class="modal" style="max-width:460px;">
@@ -292,6 +324,24 @@ include __DIR__ . '/../components/layout.php';
           </div>
         </div>
       </div>
+
+      <!-- Seção financeira -->
+      <div style="border-top:1px solid var(--border);padding-top:.85rem;margin-top:.5rem;">
+        <div style="font-size:.8rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.6rem;">
+          Financeiro <span style="font-weight:400;font-size:.75rem;">(opcional — preencha para fixar os valores)</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Valor Paciente (R$)</label>
+            <input type="number" class="form-control" id="ag-valor-pac" step="0.01" min="0" placeholder="Usa valor do serviço">
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Valor Convênio (R$)</label>
+            <input type="number" class="form-control" id="ag-valor-conv" step="0.01" min="0" placeholder="0,00">
+          </div>
+        </div>
+      </div>
+
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" onclick="closeModal('modal-agendar')">Cancelar</button>
         <button type="submit" class="btn btn-primary" id="btn-confirmar-ag" disabled>Confirmar</button>
@@ -636,10 +686,23 @@ async function verSessao(id) {
           Abrir Meet
         </a>
       </div>` : ''}
-      ${parseFloat(s.valor_paciente) > 0 ? `
-      <div style="display:flex;justify-content:space-between;">
-        <span style="color:var(--text-muted);">Valor paciente</span>
-        <span>${fmtMoeda(s.valor_paciente)}</span>
+      ${(parseFloat(s.valor_paciente) > 0 || parseFloat(s.valor_terceiro||s.valor_convenio||0) > 0) ? `
+      <div style="border-top:1px solid var(--border);margin:.4rem 0;padding-top:.5rem;">
+        <div style="font-size:.73rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.35rem;">Financeiro</div>
+        ${parseFloat(s.valor_paciente) > 0 ? `
+        <div style="display:flex;justify-content:space-between;">
+          <span style="color:var(--text-muted);">Paciente</span>
+          <span>${fmtMoeda(s.valor_paciente)}</span>
+        </div>` : ''}
+        ${parseFloat(s.valor_terceiro||s.valor_convenio||0) > 0 ? `
+        <div style="display:flex;justify-content:space-between;">
+          <span style="color:var(--text-muted);">Convênio</span>
+          <span>${fmtMoeda(s.valor_terceiro||s.valor_convenio)}</span>
+        </div>` : ''}
+        <div style="display:flex;justify-content:space-between;font-weight:600;margin-top:.25rem;">
+          <span style="color:var(--text-muted);">Total</span>
+          <span>${fmtMoeda(parseFloat(s.valor_paciente||0)+parseFloat(s.valor_terceiro||s.valor_convenio||0))}</span>
+        </div>
       </div>` : ''}
       ${s.motivo_cancelamento ? `
       <div style="display:flex;justify-content:space-between;">
@@ -692,6 +755,7 @@ async function verSessao(id) {
           </div>
           <div style="display:flex;gap:.5rem;flex-wrap:wrap;">
             ${s.status === 'agendada' ? `<button class="btn btn-outline" onclick="mudarStatus('confirmada')">Confirmar</button>` : ''}
+            <button class="btn btn-outline btn-sm" onclick="abrirFinEdit()" title="Editar valores financeiros" style="font-size:.8rem;">R$ Editar</button>
             <button class="btn btn-primary" onclick="abrirModalRealizada()">Realizada</button>
             <button class="btn btn-outline" onclick="mudarStatus('falta')">Falta</button>
             <button class="btn btn-outline" onclick="closeModal('modal-sessao')">Fechar</button>
@@ -710,6 +774,38 @@ async function mudarStatus(novoStatus) {
   if (r?.ok) {
     toast('Status atualizado.', 'success');
     closeModal('modal-sessao');
+    carregarAgenda();
+  } else {
+    toast(r?.message || 'Erro.', 'error');
+  }
+}
+
+function abrirFinEdit() {
+  const s = sessaoAtual;
+  document.getElementById('fe-vp').value = parseFloat(s?.valor_paciente || 0) > 0
+    ? parseFloat(s.valor_paciente).toFixed(2) : '';
+  document.getElementById('fe-vt').value = parseFloat(s?.valor_terceiro || s?.valor_convenio || 0) > 0
+    ? parseFloat(s.valor_terceiro || s.valor_convenio).toFixed(2) : '';
+  document.getElementById('fe-aplicar-serie').checked = false;
+  const temSerie = !!(s?.contrato_id || s?.serie_id);
+  document.getElementById('fe-serie-grupo').style.display = temSerie ? '' : 'none';
+  closeModal('modal-sessao');
+  openModal('modal-fin-edit');
+}
+
+async function salvarFinanceiro() {
+  const vp   = document.getElementById('fe-vp').value;
+  const vt   = document.getElementById('fe-vt').value;
+  const serie = document.getElementById('fe-aplicar-serie').checked;
+  if (vp === '' && vt === '') { toast('Informe ao menos um valor.', 'error'); return; }
+  const body = {};
+  if (vp !== '') body.valor_paciente = parseFloat(vp);
+  if (vt !== '') body.valor_terceiro  = parseFloat(vt);
+  if (serie)     body.aplicar_serie   = true;
+  const r = await put(`/sessoes/item.php?id=${sessaoAtualId}`, body);
+  if (r?.ok) {
+    toast('Valores atualizados.' + (serie ? ' Série atualizada.' : ''), 'success');
+    closeModal('modal-fin-edit');
     carregarAgenda();
   } else {
     toast(r?.message || 'Erro.', 'error');
@@ -1016,7 +1112,9 @@ async function enviarAgendamento(forcar = false) {
     toast('Preencha todos os campos e selecione um horário.', 'error'); return;
   }
 
-  const convId = document.getElementById('ag-convenio_id').value;
+  const convId   = document.getElementById('ag-convenio_id').value;
+  const agVp     = document.getElementById('ag-valor-pac').value;
+  const agVt     = document.getElementById('ag-valor-conv').value;
   const body = {
     paciente_id:  parseInt(pacId),
     psicologa_id: parseInt(psi),
@@ -1026,6 +1124,8 @@ async function enviarAgendamento(forcar = false) {
     origem: 'painel',
   };
   if (convId) body.convenio_id = parseInt(convId);
+  if (agVp !== '') body.valor_paciente = parseFloat(agVp);
+  if (agVt !== '') body.valor_terceiro  = parseFloat(agVt);
   if (forcar) body.forcar = true;
 
   // Recorrência
@@ -1105,6 +1205,8 @@ function abrirModalAgendar(data, hora) {
   document.getElementById('ag-pac-selected').textContent = '';
   document.getElementById('ag-paciente_id').value = '';
   document.getElementById('ag-convenio-hint').style.display = 'none';
+  document.getElementById('ag-valor-pac').value = '';
+  document.getElementById('ag-valor-conv').value = '';
   document.getElementById('ag-slots').innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Preencha os campos acima e clique em "Buscar horários"</span>';
   document.getElementById('btn-confirmar-ag').disabled = true;
   if (psiId) document.getElementById('ag-psicologa_id').value = psiId;
