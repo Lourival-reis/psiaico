@@ -40,7 +40,7 @@ function fin_ensure_schema(PDO $pdo): void {
         );
     } catch (Throwable $e) {}
 
-    // Garante coluna forma_pagamento em cobrancas (v2)
+    // Garante coluna forma_pagamento em cobrancas
     try {
         $r = $pdo->query(
             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
@@ -50,37 +50,4 @@ function fin_ensure_schema(PDO $pdo): void {
             $pdo->exec("ALTER TABLE cobrancas ADD COLUMN forma_pagamento VARCHAR(50) NULL AFTER metodo");
         }
     } catch (Throwable $e) {}
-}
-
-/**
- * Detecta se o schema v2 está disponível (tabela contratos existe).
- */
-function fin_is_v2(PDO $pdo): bool {
-    static $v2 = null;
-    if ($v2 !== null) return $v2;
-    try {
-        $pdo->query('SELECT 1 FROM contratos LIMIT 0');
-        $v2 = true;
-    } catch (Throwable $e) {
-        $v2 = false;
-    }
-    return $v2;
-}
-
-/**
- * Detecta nome da coluna de nome do paciente (v1=nome, v2=nome_registro).
- */
-function fin_pac_nome_col(PDO $pdo): string {
-    static $col = null;
-    if ($col !== null) return $col;
-    try {
-        $r = $pdo->query(
-            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pacientes' AND COLUMN_NAME = 'nome_registro'"
-        );
-        $col = (int)$r->fetchColumn() > 0 ? 'nome_registro' : 'nome';
-    } catch (Throwable $e) {
-        $col = 'nome';
-    }
-    return $col;
 }

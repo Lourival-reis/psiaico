@@ -260,24 +260,12 @@ if ($method === 'PUT') {
     }
 
     // ── Campos financeiros ────────────────────────────────────────────────────
-    // Detecta nome da coluna de valor de terceiro/convênio (v2=valor_terceiro, v1=valor_convenio)
-    static $col_valor_terceiro = null;
-    if ($col_valor_terceiro === null) {
-        try {
-            $r = $pdo->query(
-                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sessoes' AND COLUMN_NAME = 'valor_terceiro'"
-            );
-            $col_valor_terceiro = (int)$r->fetchColumn() > 0 ? 'valor_terceiro' : 'valor_convenio';
-        } catch (Throwable $e) { $col_valor_terceiro = 'valor_terceiro'; }
-    }
-
     if (array_key_exists('valor_paciente', $b)) {
         $campos[] = 'valor_paciente = ?';
         $params[] = (float)$b['valor_paciente'];
     }
     if (array_key_exists('valor_terceiro', $b)) {
-        $campos[] = "{$col_valor_terceiro} = ?";
+        $campos[] = 'valor_terceiro = ?';
         $params[] = (float)$b['valor_terceiro'];
     }
 
@@ -303,7 +291,7 @@ if ($method === 'PUT') {
             $params_serie[] = (float)$b['valor_paciente'];
         }
         if (array_key_exists('valor_terceiro', $b)) {
-            $campos_serie[] = "{$col_valor_terceiro} = ?";
+            $campos_serie[] = 'valor_terceiro = ?';
             $params_serie[] = (float)$b['valor_terceiro'];
         }
         $params_serie[] = $ses['contrato_id'];

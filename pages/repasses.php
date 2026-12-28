@@ -69,7 +69,7 @@ async function carregar() {
       const psi = psicologas.find(p => p.id == pid);
       mapa[pid] = { nome: psi?.nome_exibicao || '—', percentual: parseFloat(psi?.percentual_repasse || 50), total: 0, count: 0 };
     }
-    mapa[pid].total += parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_convenio || 0);
+    mapa[pid].total += parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
     mapa[pid].count++;
   });
 

@@ -73,7 +73,7 @@ function renderTabela(lista) {
 
   tbody.innerHTML = lista.map(s => {
     totalPaciente += parseFloat(s.valor_paciente || 0);
-    totalConvenio += parseFloat(s.valor_convenio || 0);
+    totalConvenio += parseFloat(s.valor_terceiro || 0);
     return `
       <tr>
         <td>${fmtData(s.inicio)}</td>
@@ -82,7 +82,7 @@ function renderTabela(lista) {
         <td>${s.tipo_nome || '—'}</td>
         <td>${s.convenio_nome || '<span style="color:var(--text-muted)">Particular</span>'}</td>
         <td>${fmtMoeda(s.valor_paciente)}</td>
-        <td>${fmtMoeda(s.valor_convenio)}</td>
+        <td>${fmtMoeda(s.valor_terceiro)}</td>
         <td>${badgeStatus(s.status)}</td>
       </tr>
     `;

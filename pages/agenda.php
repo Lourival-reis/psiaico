@@ -705,7 +705,7 @@ async function verSessao(id) {
           Abrir Meet
         </a>
       </div>` : ''}
-      ${(parseFloat(s.valor_paciente) > 0 || parseFloat(s.valor_terceiro||s.valor_convenio||0) > 0) ? `
+      ${(parseFloat(s.valor_paciente) > 0 || parseFloat(s.valor_terceiro||0) > 0) ? `
       <div style="border-top:1px solid var(--border);margin:.4rem 0;padding-top:.5rem;">
         <div style="font-size:.73rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.35rem;">Financeiro</div>
         ${parseFloat(s.valor_paciente) > 0 ? `
@@ -713,14 +713,14 @@ async function verSessao(id) {
           <span style="color:var(--text-muted);">Paciente</span>
           <span>${fmtMoeda(s.valor_paciente)}</span>
         </div>` : ''}
-        ${parseFloat(s.valor_terceiro||s.valor_convenio||0) > 0 ? `
+        ${parseFloat(s.valor_terceiro||0) > 0 ? `
         <div style="display:flex;justify-content:space-between;">
           <span style="color:var(--text-muted);">Convênio</span>
-          <span>${fmtMoeda(s.valor_terceiro||s.valor_convenio)}</span>
+          <span>${fmtMoeda(s.valor_terceiro)}</span>
         </div>` : ''}
         <div style="display:flex;justify-content:space-between;font-weight:600;margin-top:.25rem;">
           <span style="color:var(--text-muted);">Total</span>
-          <span>${fmtMoeda(parseFloat(s.valor_paciente||0)+parseFloat(s.valor_terceiro||s.valor_convenio||0))}</span>
+          <span>${fmtMoeda(parseFloat(s.valor_paciente||0)+parseFloat(s.valor_terceiro||0))}</span>
         </div>
       </div>` : ''}
       ${s.motivo_cancelamento ? `
@@ -803,8 +803,8 @@ function abrirFinEdit() {
   const s = sessaoAtual;
   document.getElementById('fe-vp').value = parseFloat(s?.valor_paciente || 0) > 0
     ? parseFloat(s.valor_paciente).toFixed(2) : '';
-  document.getElementById('fe-vt').value = parseFloat(s?.valor_terceiro || s?.valor_convenio || 0) > 0
-    ? parseFloat(s.valor_terceiro || s.valor_convenio).toFixed(2) : '';
+  document.getElementById('fe-vt').value = parseFloat(s?.valor_terceiro || 0) > 0
+    ? parseFloat(s.valor_terceiro).toFixed(2) : '';
   document.getElementById('fe-pago-em').value = '';
   document.getElementById('fe-forma').value   = '';
   document.getElementById('fe-aplicar-serie').checked = false;
@@ -841,8 +841,8 @@ function abrirModalRealizada() {
   const s = sessaoAtual;
   // Pré-preenche com valores já cadastrados na sessão
   document.getElementById('real-vp').value        = parseFloat(s?.valor_paciente || 0) > 0 ? parseFloat(s.valor_paciente).toFixed(2) : '';
-  document.getElementById('real-vt').value        = parseFloat(s?.valor_terceiro || s?.valor_convenio || 0) > 0
-    ? parseFloat(s.valor_terceiro || s.valor_convenio).toFixed(2) : '';
+  document.getElementById('real-vt').value        = parseFloat(s?.valor_terceiro || 0) > 0
+    ? parseFloat(s.valor_terceiro).toFixed(2) : '';
   document.getElementById('real-pago-em').value   = new Date().toISOString().slice(0, 10);
   document.getElementById('real-forma').value     = '';
   document.getElementById('real-aplicar-serie').checked = false;

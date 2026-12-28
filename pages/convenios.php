@@ -302,7 +302,7 @@ function _renderPrecos(existentes) {
         <td style="padding:6px 10px;text-align:right;">
           <input type="number" class="form-control"
                  data-tipo="${t.id}" data-campo="vc"
-                 value="${fmtDecimal(ex.valor_convenio ?? 0)}"
+                 value="${fmtDecimal(ex.valor_terceiro ?? 0)}"
                  step="0.01" min="0" style="width:110px;text-align:right;padding:4px 8px;">
         </td>
       </tr>`;
@@ -351,7 +351,7 @@ function _coletarValores() {
     return {
       tipo_id:        parseInt(vp.dataset.tipo),
       valor_paciente: parseFloat(vp.value) || 0,
-      valor_convenio: parseFloat(vc?.value) || 0,
+      valor_terceiro: parseFloat(vc?.value) || 0,
     };
   }).filter(Boolean);
 }

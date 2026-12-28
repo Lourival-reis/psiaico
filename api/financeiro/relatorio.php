@@ -18,7 +18,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') json_error('Método não permitido.', 
 
 $di = $_GET['data_inicio'] ?? date('Y-m-01');
 $df = $_GET['data_fim']    ?? date('Y-m-t');
-$v2 = fin_is_v2($pdo);
 
 // ── 1. Recebimentos do período ────────────────────────────────────────────────
 $recebido   = 0.0;
@@ -26,66 +25,48 @@ $a_receber  = 0.0;
 $por_metodo = [];
 $recebimentos_detalhe = [];
 
-if ($v2) {
-    // Via cobrancas
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT status,
-                    COALESCE(metodo, forma_pagamento, 'outro') AS metodo,
-                    SUM(valor) AS total
-             FROM cobrancas
-             WHERE clinica_id = ?
-               AND (pago_em BETWEEN ? AND ? OR (status = 'aberta' AND vencimento BETWEEN ? AND ?))
-             GROUP BY status, metodo"
-        );
-        $stmt->execute([$clinica_id, $di, $df, $di, $df]);
-        foreach ($stmt->fetchAll() as $r) {
-            if ($r['status'] === 'paga') {
-                $recebido += (float)$r['total'];
-                $met = $r['metodo'] ?: 'outro';
-                $por_metodo[$met] = ($por_metodo[$met] ?? 0) + (float)$r['total'];
-            } else {
-                $a_receber += (float)$r['total'];
-            }
+try {
+    $stmt = $pdo->prepare(
+        "SELECT status,
+                COALESCE(metodo, forma_pagamento, 'outro') AS metodo,
+                SUM(valor) AS total
+         FROM cobrancas
+         WHERE clinica_id = ?
+           AND (pago_em BETWEEN ? AND ? OR (status = 'aberta' AND vencimento BETWEEN ? AND ?))
+         GROUP BY status, metodo"
+    );
+    $stmt->execute([$clinica_id, $di, $df, $di, $df]);
+    foreach ($stmt->fetchAll() as $r) {
+        if ($r['status'] === 'paga') {
+            $recebido += (float)$r['total'];
+            $met = $r['metodo'] ?: 'outro';
+            $por_metodo[$met] = ($por_metodo[$met] ?? 0) + (float)$r['total'];
+        } else {
+            $a_receber += (float)$r['total'];
         }
-    } catch (Throwable $e) {
-        error_log('[fin relatorio recebimentos v2] ' . $e->getMessage());
     }
-
-    // Detalhe por profissional/mês
-    try {
-        $pac_col = fin_pac_nome_col($pdo);
-        $stmt = $pdo->prepare(
-            "SELECT DATE_FORMAT(s.inicio, '%Y-%m') AS mes,
-                    ps.nome_exibicao AS psicologa,
-                    COUNT(s.id) AS qtd_sessoes,
-                    SUM(s.valor_paciente) AS valor_paciente,
-                    SUM(s.valor_terceiro) AS valor_terceiro
-             FROM sessoes s
-             JOIN psicologas ps ON ps.id = s.psicologa_id
-             WHERE s.clinica_id = ?
-               AND s.status = 'realizada'
-               AND DATE(s.inicio) BETWEEN ? AND ?
-             GROUP BY mes, ps.id
-             ORDER BY mes, ps.nome_exibicao"
-        );
-        $stmt->execute([$clinica_id, $di, $df]);
-        $recebimentos_detalhe = $stmt->fetchAll();
-    } catch (Throwable $e) {}
-} else {
-    // v1: via sessoes direto
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT SUM(valor_paciente + valor_terceiro) AS total
-             FROM sessoes
-             WHERE clinica_id = ? AND status = 'realizada'
-               AND DATE(inicio) BETWEEN ? AND ?"
-        );
-        $stmt->execute([$clinica_id, $di, $df]);
-        $recebido = (float)($stmt->fetchColumn() ?? 0);
-        $a_receber = 0; // sem cobrancas no v1
-    } catch (Throwable $e) {}
+} catch (Throwable $e) {
+    error_log('[fin relatorio recebimentos] ' . $e->getMessage());
 }
+
+try {
+    $stmt = $pdo->prepare(
+        "SELECT DATE_FORMAT(s.inicio, '%Y-%m') AS mes,
+                ps.nome_exibicao AS psicologa,
+                COUNT(s.id) AS qtd_sessoes,
+                SUM(s.valor_paciente) AS valor_paciente,
+                SUM(s.valor_terceiro) AS valor_terceiro
+         FROM sessoes s
+         JOIN psicologas ps ON ps.id = s.psicologa_id
+         WHERE s.clinica_id = ?
+           AND s.status = 'realizada'
+           AND DATE(s.inicio) BETWEEN ? AND ?
+         GROUP BY mes, ps.id
+         ORDER BY mes, ps.nome_exibicao"
+    );
+    $stmt->execute([$clinica_id, $di, $df]);
+    $recebimentos_detalhe = $stmt->fetchAll();
+} catch (Throwable $e) {}
 
 // ── 2. Pagamentos (contas_pagar) ──────────────────────────────────────────────
 $pago      = 0.0;
@@ -129,7 +110,6 @@ try {
 // ── 3. Fluxo de caixa por mês ─────────────────────────────────────────────────
 $fluxo = [];
 
-// Meses do período
 $dt = new DateTime($di);
 $dt_fim = new DateTime($df);
 while ($dt <= $dt_fim) {
@@ -138,37 +118,19 @@ while ($dt <= $dt_fim) {
     $dt->modify('+1 month');
 }
 
-// Preenche entradas
-if ($v2) {
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT DATE_FORMAT(pago_em, '%Y-%m') AS mes, SUM(valor) AS total
-             FROM cobrancas
-             WHERE clinica_id = ? AND status = 'paga' AND pago_em BETWEEN ? AND ?
-             GROUP BY mes"
-        );
-        $stmt->execute([$clinica_id, $di, $df]);
-        foreach ($stmt->fetchAll() as $r) {
-            if (isset($fluxo[$r['mes']])) $fluxo[$r['mes']]['entradas'] += (float)$r['total'];
-        }
-    } catch (Throwable $e) {}
-} else {
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT DATE_FORMAT(inicio, '%Y-%m') AS mes,
-                    SUM(valor_paciente + valor_terceiro) AS total
-             FROM sessoes
-             WHERE clinica_id = ? AND status = 'realizada' AND DATE(inicio) BETWEEN ? AND ?
-             GROUP BY mes"
-        );
-        $stmt->execute([$clinica_id, $di, $df]);
-        foreach ($stmt->fetchAll() as $r) {
-            if (isset($fluxo[$r['mes']])) $fluxo[$r['mes']]['entradas'] += (float)$r['total'];
-        }
-    } catch (Throwable $e) {}
-}
+try {
+    $stmt = $pdo->prepare(
+        "SELECT DATE_FORMAT(pago_em, '%Y-%m') AS mes, SUM(valor) AS total
+         FROM cobrancas
+         WHERE clinica_id = ? AND status = 'paga' AND pago_em BETWEEN ? AND ?
+         GROUP BY mes"
+    );
+    $stmt->execute([$clinica_id, $di, $df]);
+    foreach ($stmt->fetchAll() as $r) {
+        if (isset($fluxo[$r['mes']])) $fluxo[$r['mes']]['entradas'] += (float)$r['total'];
+    }
+} catch (Throwable $e) {}
 
-// Preenche saídas
 try {
     $stmt = $pdo->prepare(
         "SELECT DATE_FORMAT(pago_em, '%Y-%m') AS mes, SUM(valor) AS total

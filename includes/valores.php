@@ -9,18 +9,12 @@ require_once __DIR__ . '/db.php';
 class ValorSessao {
     public function __construct(
         public readonly float  $valor_paciente,
-        /** v2: valor_terceiro (antes: valor_convenio) — mantém nome antigo para compatibilidade */
-        public readonly float  $valor_convenio,
+        public readonly float  $valor_terceiro,
         public readonly float  $percentual_repasse,
         public readonly string $forma_cobranca,
         public readonly bool   $coberto,
         public readonly string $motivo_nao_coberto = '',
     ) {}
-
-    /** v2: alias para valor_convenio — nome do campo no banco v2 é valor_terceiro */
-    public function getValorTerceiro(): float {
-        return $this->valor_convenio;
-    }
 }
 
 /**
@@ -101,7 +95,7 @@ function resolver_valor(int $tipo_id, int $psicologa_id, ?int $convenio_id = nul
 
         return new ValorSessao(
             (float)$oferta['valor_paciente'],
-            (float)$oferta['valor_terceiro'],  // v2: valor_convenio → valor_terceiro
+            (float)$oferta['valor_terceiro'],
             $repasse,
             $conv['forma_cobranca'],
             true
