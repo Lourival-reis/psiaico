@@ -104,7 +104,7 @@ function crm_ensure_schema(PDO $pdo): void {
     try {
         $pdo->exec("
             INSERT INTO crm_etapas (slug, nome, cor, ordem, ocultar_no_kanban_padrao) VALUES
-              ('novo',               'Novo Contato',          '#3B82F6', 1, 0),
+              ('novo',               'Novo Contato',          '#3B82F6',  1, 0),
               ('triagem',            'Em Triagem',             '#F59E0B', 2, 0),
               ('aguardando_horario', 'Aguardando Escolha',     '#8B5CF6', 3, 0),
               ('agendado',           'Agendado (1ª Consulta)', '#10B981', 4, 0),
@@ -116,7 +116,20 @@ function crm_ensure_schema(PDO $pdo): void {
         error_log('[CRM setup] seed etapas: ' . $e->getMessage());
     }
 
-    // ── 5. Extende ENUM crm_notas_eventos.tipo com wa_humano ─────────────────
+    // ── 5. Corrige conversas existentes sem etapa → Novo Contato ─────────────
+    try {
+        $pdo->exec(
+            "UPDATE whatsapp_conversas wc
+             JOIN crm_etapas e ON e.slug = 'novo' AND e.ativo = 1
+             SET wc.crm_etapa_id = e.id
+             WHERE wc.clinica_id IS NOT NULL
+               AND wc.crm_etapa_id IS NULL"
+        );
+    } catch (Throwable $e) {
+        // Tabela crm_etapas pode não existir ainda — será resolvido após seed
+    }
+
+    // ── 6. Extende ENUM crm_notas_eventos.tipo com wa_humano ─────────────────
     try {
         $r = $pdo->query(
             "SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS

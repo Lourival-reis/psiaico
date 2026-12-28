@@ -1669,15 +1669,18 @@ function _wa_salvar_conversa(
     if ($has_crm_cols && $ultima_direcao) {
         $pdo->prepare(
             'INSERT INTO whatsapp_conversas
-                (clinica_id, telefone, paciente_id, historico, contexto, ultima_msg_direcao, ultima_msg_resumo)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+                (clinica_id, telefone, paciente_id, historico, contexto,
+                 ultima_msg_direcao, ultima_msg_resumo, crm_etapa_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?,
+                 (SELECT id FROM crm_etapas WHERE slug = \'novo\' AND ativo = 1 LIMIT 1))
              ON DUPLICATE KEY UPDATE
                 paciente_id        = VALUES(paciente_id),
                 historico          = VALUES(historico),
                 contexto           = VALUES(contexto),
                 ultima_msg_direcao = VALUES(ultima_msg_direcao),
                 ultima_msg_resumo  = VALUES(ultima_msg_resumo),
-                atualizado_em      = NOW()'
+                atualizado_em      = NOW(),
+                crm_etapa_id       = COALESCE(crm_etapa_id, VALUES(crm_etapa_id))'
         )->execute([
             $clinica_id,
             $telefone,
