@@ -39,6 +39,28 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
         return '';
     }
 
+    // Vincula paciente_id cedo — se conversa não tem paciente, busca pelo telefone agora.
+    // Corrige o caso de pacientes cadastrados cujas conversas têm paciente_id = NULL
+    // (criadas antes do cadastro ou antes da ferramenta buscar_paciente ser chamada).
+    if (empty($conversa['paciente_id'])) {
+        $pac_link = _ft_buscar_paciente($telefone, $clinica_id, $pdo);
+        if (!empty($pac_link['paciente_id'])) {
+            $pac_link_id = (int)$pac_link['paciente_id'];
+            try {
+                $pdo->prepare(
+                    "UPDATE whatsapp_conversas SET paciente_id = ?
+                     WHERE telefone = ? AND clinica_id = ?"
+                )->execute([$pac_link_id, $telefone, $clinica_id]);
+            } catch (Throwable $e) {}
+            $conversa['paciente_id']            = $pac_link_id;
+            $conversa['contexto']['paciente_id'] = $pac_link_id;
+            if (!empty($pac_link['psicologa_id'])) {
+                $conversa['contexto']['psicologa_id'] = (int)$pac_link['psicologa_id'];
+            }
+            _wa_log_agent('vinculou_paciente_por_telefone', ['paciente_id' => $pac_link_id]);
+        }
+    }
+
     $historico_anterior = $conversa['historico'] ?? [];
     $nova_conversa      = empty($historico_anterior);
 

@@ -134,21 +134,84 @@ if ($method === 'GET') {
         }
     }
 
-    // ── Enriquece com dados de convênio (lookup separado — sem JOIN) ──────────
-    $conv_map = []; // telefone => ['id'=>..., 'nome'=>...]
-    if ($conv_table) {
-        // Coleta telefones sem paciente vinculado
+    // ── Lookup de pacientes por telefone (para conversas sem paciente_id) ───────
+    // Cobre o caso de pacientes cadastrados cujas conversas têm paciente_id = NULL
+    $pac_fone_map = []; // telefone_conversa => ['id'=>..., 'nome'=>...]
+    {
         $fones_sem_pac = array_values(array_unique(array_filter(
             array_map(fn($l) => $l['paciente_id'] ? null : $l['telefone'], $leads)
         )));
         if ($fones_sem_pac) {
+            // Gera variações com/sem DDI e com/sem o 9 extra para cada telefone
+            $variacoes_map = []; // variacao => telefone_original
+            foreach ($fones_sem_pac as $fone) {
+                $n = preg_replace('/\D/', '', $fone);
+                $vars = [$n];
+                // com DDI 55
+                if (strlen($n) <= 11) $vars[] = '55' . $n;
+                // sem DDI 55
+                if (strlen($n) >= 12 && substr($n, 0, 2) === '55') $vars[] = substr($n, 2);
+                // sem o 9 extra
+                if (strlen($n) === 11 && $n[2] === '9') {
+                    $sem9 = substr($n, 0, 2) . substr($n, 3);
+                    $vars[] = $sem9;
+                    $vars[] = '55' . $sem9;
+                }
+                // com o 9 extra (cadastros antigos de 10 dígitos)
+                if (strlen($n) === 10) {
+                    $com9 = substr($n, 0, 2) . '9' . substr($n, 2);
+                    $vars[] = $com9;
+                    $vars[] = '55' . $com9;
+                }
+                foreach (array_unique($vars) as $v) {
+                    if (!isset($variacoes_map[$v])) $variacoes_map[$v] = $fone;
+                }
+            }
+            if ($variacoes_map) {
+                try {
+                    $ph_p = implode(',', array_fill(0, count($variacoes_map), '?'));
+                    $pstmt = $pdo->prepare(
+                        "SELECT p.id, p.{$pac_nome_col} AS nome, p.telefone_e164
+                         FROM pacientes p
+                         WHERE p.clinica_id = ? AND p.ativo = 1
+                           AND p.telefone_e164 IN ({$ph_p})"
+                    );
+                    $pstmt->execute(array_merge([$clinica_id], array_keys($variacoes_map)));
+                    foreach ($pstmt->fetchAll() as $p) {
+                        $orig = $variacoes_map[$p['telefone_e164']] ?? null;
+                        if ($orig && !isset($pac_fone_map[$orig])) {
+                            $pac_fone_map[$orig] = $p;
+                            // Atualiza paciente_id no DB em background (best-effort)
+                            try {
+                                $pdo->prepare(
+                                    "UPDATE whatsapp_conversas SET paciente_id = ?
+                                     WHERE telefone = ? AND clinica_id = ? AND paciente_id IS NULL"
+                                )->execute([$p['id'], $orig, $clinica_id]);
+                            } catch (Throwable $e) {}
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('[CRM leads pac lookup] ' . $e->getMessage());
+                }
+            }
+        }
+    }
+
+    // ── Enriquece com dados de convênio (lookup separado — sem JOIN) ──────────
+    $conv_map = []; // telefone => ['id'=>..., 'nome'=>...]
+    if ($conv_table) {
+        // Coleta telefones que ainda não têm paciente (nem via fone lookup)
+        $fones_sem_pac2 = array_values(array_unique(array_filter(
+            array_map(fn($l) => ($l['paciente_id'] || isset($pac_fone_map[$l['telefone']])) ? null : $l['telefone'], $leads)
+        )));
+        if ($fones_sem_pac2) {
             try {
-                $ph    = implode(',', array_fill(0, count($fones_sem_pac), '?'));
+                $ph    = implode(',', array_fill(0, count($fones_sem_pac2), '?'));
                 $cstmt = $pdo->prepare(
                     "SELECT id, nome, fone_whatsapp FROM {$conv_table}
                      WHERE fone_whatsapp IN ({$ph}) AND clinica_id = ? AND ativo = 1"
                 );
-                $cstmt->execute([...$fones_sem_pac, $clinica_id]);
+                $cstmt->execute([...$fones_sem_pac2, $clinica_id]);
                 foreach ($cstmt->fetchAll() as $c) {
                     $conv_map[$c['fone_whatsapp']] = $c;
                 }
@@ -162,6 +225,14 @@ if ($method === 'GET') {
     foreach ($leads as &$lead) {
         if ($lead['paciente_id']) {
             $lead['tipo_contato']  = 'paciente';
+            $lead['convenio_id']   = null;
+            $lead['convenio_nome'] = null;
+        } elseif (isset($pac_fone_map[$lead['telefone']])) {
+            // Paciente encontrado via telefone (paciente_id não estava salvo na conversa)
+            $pf = $pac_fone_map[$lead['telefone']];
+            $lead['paciente_id']  = (int)$pf['id'];
+            $lead['nome']         = $pf['nome'];
+            $lead['tipo_contato'] = 'paciente';
             $lead['convenio_id']   = null;
             $lead['convenio_nome'] = null;
         } elseif (isset($conv_map[$lead['telefone']])) {
