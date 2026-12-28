@@ -890,7 +890,7 @@ async function buscarSlots(manual = true) {
   if (!psi || !tipo || !mod || !data) {
     toast('Preencha profissional, tipo, modalidade e data.', 'error'); return;
   }
-  const r = await get(`/disponibilidade/horarios.php?psicologa_id=${psi}&tipo_id=${tipo}&modalidade=${mod}&data_inicio=${data}&data_fim=${data}&max=20`);
+  const r = await get(`/disponibilidade/horarios.php?psicologa_id=${psi}&tipo_id=${tipo}&modalidade=${mod}&data_inicio=${data}&data_fim=${data}&max=200`);
   const div = document.getElementById('ag-slots');
   if (!r?.ok || !r.data.length) {
     div.innerHTML = '<span style="color:var(--text-muted);font-size:.85rem;">Nenhum horário disponível para esta data.</span>';
