@@ -1043,7 +1043,28 @@ async function salvarNota() {
 }
 
 async function enviarWA() {
-  toast('Envio de WhatsApp ainda não implementado nesta versão.', 'error');
+  if (!_drawer_id) return;
+  const texto = document.getElementById('wa-texto').value.trim();
+  if (!texto) { toast('Digite a mensagem antes de enviar.', 'error'); return; }
+
+  const btn = document.querySelector('#tab-wa .btn-primary');
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
+
+  const r = await post(`/crm/enviar.php?id=${_drawer_id}`, { texto });
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Enviar'; }
+
+  if (!r?.ok) {
+    toast(r?.message || 'Erro ao enviar mensagem.', 'error');
+    return;
+  }
+
+  document.getElementById('wa-texto').value = '';
+  toast('Mensagem enviada com sucesso.', 'success');
+
+  // Recarrega timeline para mostrar a mensagem enviada
+  const tl = await get(`/crm/timeline.php?id=${_drawer_id}`);
+  if (tl?.ok) _renderTimeline(tl.data.timeline);
 }
 
 // ── Drawer tabs ────────────────────────────────────────────

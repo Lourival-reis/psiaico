@@ -116,7 +116,26 @@ function crm_ensure_schema(PDO $pdo): void {
         error_log('[CRM setup] seed etapas: ' . $e->getMessage());
     }
 
-    // ── 5. Seed tags ──────────────────────────────────────────────────────────
+    // ── 5. Extende ENUM crm_notas_eventos.tipo com wa_humano ─────────────────
+    try {
+        $r = $pdo->query(
+            "SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME   = 'crm_notas_eventos'
+               AND COLUMN_NAME  = 'tipo'"
+        );
+        $col_type = $r->fetchColumn();
+        if ($col_type && strpos($col_type, 'wa_humano') === false) {
+            $pdo->exec(
+                "ALTER TABLE crm_notas_eventos MODIFY COLUMN tipo
+                 ENUM('nota_interna','mudanca_etapa','ia_pausada','ia_retomada','agendamento','sistema','wa_humano') NOT NULL"
+            );
+        }
+    } catch (Throwable $e) {
+        error_log('[CRM setup] enum wa_humano: ' . $e->getMessage());
+    }
+
+    // ── 6. Seed tags ──────────────────────────────────────────────────────────
     try {
         $ins = $pdo->prepare(
             "INSERT IGNORE INTO crm_tags (nome, categoria, cor) VALUES (?, ?, ?)"
