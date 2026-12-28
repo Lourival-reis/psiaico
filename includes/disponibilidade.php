@@ -205,6 +205,8 @@ function buscar_horarios(
         $current->modify('+1 day');
     }
 
+    usort($slots, fn($a, $b) => strcmp($a['inicio'], $b['inicio']));
+
     return $slots;
 }
 
