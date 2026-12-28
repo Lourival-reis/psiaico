@@ -208,6 +208,34 @@ function _wa_claude_loop(
                     unset($resultado['_contexto']);
                 }
 
+                // ── Progressão automática de etapa CRM ───────────────────────
+                switch ($bloco['name']) {
+                    case 'buscar_paciente_por_telefone':
+                        // Paciente identificado → Em Triagem
+                        if (!empty($resultado['encontrado'])) {
+                            _wa_avancar_etapa($telefone, $clinica_id, 'triagem', $pdo);
+                        }
+                        break;
+                    case 'registrar_paciente':
+                        // Novo paciente cadastrado → Em Triagem
+                        if (!empty($resultado['paciente_id'])) {
+                            _wa_avancar_etapa($telefone, $clinica_id, 'triagem', $pdo);
+                        }
+                        break;
+                    case 'buscar_horarios_disponiveis':
+                        // Horários apresentados ao paciente → Aguardando Escolha
+                        if (!empty($resultado['horarios'])) {
+                            _wa_avancar_etapa($telefone, $clinica_id, 'aguardando_horario', $pdo);
+                        }
+                        break;
+                    case 'criar_agendamento':
+                        // Agendamento criado com sucesso → Agendado (1ª Consulta)
+                        if (!empty($resultado['sessao_id'])) {
+                            _wa_avancar_etapa($telefone, $clinica_id, 'agendado', $pdo);
+                        }
+                        break;
+                }
+
                 $resultados[] = [
                     'type'        => 'tool_result',
                     'tool_use_id' => $bloco['id'],
@@ -1707,5 +1735,54 @@ function _wa_salvar_conversa(
             json_encode($historico, JSON_UNESCAPED_UNICODE),
             json_encode($contexto,  JSON_UNESCAPED_UNICODE),
         ]);
+    }
+}
+
+/**
+ * Avança a etapa CRM de uma conversa WhatsApp.
+ * Só avança (nunca retrocede) com base na ordem definida.
+ * Etapas gerenciadas manualmente (paciente_ativo, inativo) são preservadas.
+ */
+function _wa_avancar_etapa(string $telefone, int $clinica_id, string $slug_alvo, PDO $pdo): void {
+    // Ordem de progressão automática (maior = mais avançado)
+    static $ordem_progressao = [
+        'novo'               => 1,
+        'triagem'            => 2,
+        'aguardando_horario' => 3,
+        'agendado'           => 4,
+        'paciente_ativo'     => 5,
+        'inativo'            => 6,
+    ];
+
+    $ordem_alvo = $ordem_progressao[$slug_alvo] ?? 0;
+    if (!$ordem_alvo) return;
+
+    try {
+        // Lê etapa atual
+        $stmt = $pdo->prepare(
+            "SELECT e.slug, wc.crm_etapa_id
+             FROM whatsapp_conversas wc
+             LEFT JOIN crm_etapas e ON e.id = wc.crm_etapa_id
+             WHERE wc.telefone = ? AND wc.clinica_id = ? LIMIT 1"
+        );
+        $stmt->execute([$telefone, $clinica_id]);
+        $row = $stmt->fetch();
+        $slug_atual  = $row['slug'] ?? null;
+        $ordem_atual = $ordem_progressao[$slug_atual] ?? 0;
+
+        // Só avança — nunca retrocede nem sobrescreve etapas manuais (paciente_ativo/inativo)
+        if ($ordem_alvo <= $ordem_atual) return;
+        if ($slug_atual === 'paciente_ativo' || $slug_atual === 'inativo') return;
+
+        $pdo->prepare(
+            "UPDATE whatsapp_conversas wc
+             JOIN crm_etapas e ON e.slug = ? AND e.ativo = 1
+             SET wc.crm_etapa_id = e.id
+             WHERE wc.telefone = ? AND wc.clinica_id = ?"
+        )->execute([$slug_alvo, $telefone, $clinica_id]);
+
+        _wa_log_agent('crm_etapa_avancada', ['de' => $slug_atual ?? 'null', 'para' => $slug_alvo]);
+    } catch (Throwable $e) {
+        error_log('[WA avancar_etapa] ' . $e->getMessage());
     }
 }
