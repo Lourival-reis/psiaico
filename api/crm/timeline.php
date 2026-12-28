@@ -58,18 +58,41 @@ $conv_cols_tl = $conv_table_tl
     ? ", conv.id AS convenio_id, conv.nome AS convenio_nome"
     : ", NULL AS convenio_id, NULL AS convenio_nome";
 
-$stmt = $pdo->prepare(
-    "SELECT wc.*,
-            {$nome_expr_tl} AS nome_contato,
-            {$tipo_expr_tl} AS tipo_contato
-            {$conv_cols_tl}
-     FROM whatsapp_conversas wc
-     LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
-     {$conv_join_tl}
-     WHERE wc.id = ? AND wc.clinica_id = ?"
-);
-$stmt->execute([$id, $clinica_id]);
-$conversa = $stmt->fetch();
+$conversa = null;
+try {
+    $stmt = $pdo->prepare(
+        "SELECT wc.*,
+                {$nome_expr_tl} AS nome_contato,
+                {$tipo_expr_tl} AS tipo_contato
+                {$conv_cols_tl}
+         FROM whatsapp_conversas wc
+         LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+         {$conv_join_tl}
+         WHERE wc.id = ? AND wc.clinica_id = ?"
+    );
+    $stmt->execute([$id, $clinica_id]);
+    $conversa = $stmt->fetch();
+} catch (Throwable $e) {
+    error_log('[CRM timeline query] ' . $e->getMessage());
+    // Fallback sem JOIN de convênio
+    $nome_expr_fb = "COALESCE(p.{$pac_nome_col}, wc.telefone)";
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT wc.*,
+                    {$nome_expr_fb} AS nome_contato,
+                    CASE WHEN p.id IS NOT NULL THEN 'paciente' ELSE 'desconhecido' END AS tipo_contato,
+                    NULL AS convenio_id, NULL AS convenio_nome
+             FROM whatsapp_conversas wc
+             LEFT JOIN pacientes p ON p.id = wc.paciente_id AND p.clinica_id = wc.clinica_id
+             WHERE wc.id = ? AND wc.clinica_id = ?"
+        );
+        $stmt->execute([$id, $clinica_id]);
+        $conversa = $stmt->fetch();
+    } catch (Throwable $e2) {
+        error_log('[CRM timeline fallback] ' . $e2->getMessage());
+        json_error('Erro ao carregar timeline.', 500);
+    }
+}
 if (!$conversa) json_error('Contato não encontrado.', 404);
 
 // Monta itens da timeline a partir do historico JSON
