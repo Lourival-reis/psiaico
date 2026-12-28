@@ -27,13 +27,12 @@ if ($method === 'GET') {
     $psi_id     = !empty($_GET['psicologa_id']) ? (int)$_GET['psicologa_id'] : null;
     $status_pag = $_GET['status_pag'] ?? ''; // 'paga' | 'pendente' | ''
 
-    $params  = [$clinica_id, $clinica_id];
-    $where   = ["DATE(s.inicio) BETWEEN ? AND ?", "s.status = 'realizada'"];
-    $params  = [$clinica_id, $clinica_id, $di, $df];
+    $where        = ["DATE(s.inicio) BETWEEN ? AND ?", "s.status = 'realizada'"];
+    $where_params = [$clinica_id, $di, $df]; // WHERE: s.clinica_id, di, df
 
     if ($psi_id) {
-        $where[]  = 's.psicologa_id = ?';
-        $params[] = $psi_id;
+        $where[]        = 's.psicologa_id = ?';
+        $where_params[] = $psi_id;
     }
 
     // Query v2 (com contratos/ofertas/servicos)
@@ -60,9 +59,8 @@ if ($method === 'GET') {
               AND " . implode(' AND ', $where) . "
             ORDER BY s.inicio DESC
         ";
-        array_splice($params, 0, 0, [$clinica_id, $clinica_id]);  // prepend p e ps binds
-        $params[] = $clinica_id; // cobrancas
-        $params[] = $clinica_id; // sessoes
+        // JOINs: p.clinica_id, ps.clinica_id, cb.clinica_id; then WHERE params
+        $params = array_merge([$clinica_id, $clinica_id, $clinica_id], $where_params);
     } else {
         // v1 fallback: sem contratos
         $sql = "
@@ -84,7 +82,8 @@ if ($method === 'GET') {
               AND " . implode(' AND ', $where) . "
             ORDER BY s.inicio DESC
         ";
-        $params[] = $clinica_id; // sessoes WHERE
+        // JOINs: p.clinica_id, ps.clinica_id; then WHERE params
+        $params = array_merge([$clinica_id, $clinica_id], $where_params);
     }
 
     try {
