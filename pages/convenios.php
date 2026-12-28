@@ -22,6 +22,8 @@ include __DIR__ . '/../components/layout.php';
           <th>Cobrança</th>
           <th>Tipos com preço</th>
           <th>Profissionais</th>
+          <th>Vencimento</th>
+          <th>WhatsApp</th>
           <th>Status</th>
           <th></th>
         </tr>
@@ -87,6 +89,19 @@ include __DIR__ . '/../components/layout.php';
             <input type="checkbox" id="conv-exige_autorizacao">
             Exige autorização prévia
           </label>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+          <div class="form-group">
+            <label class="form-label">Vencimento do Contrato</label>
+            <input type="date" class="form-control" id="conv-data_vencimento_contrato">
+            <div class="form-hint">Data em que o contrato expira.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">WhatsApp de Contato</label>
+            <input type="text" class="form-control" id="conv-fone_whatsapp"
+                   placeholder="5531999999999" maxlength="20">
+            <div class="form-hint">Número com código do país (sem + ou espaços).</div>
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label">Instruções para o Agente</label>
@@ -164,7 +179,7 @@ async function carregarConv() {
   const isAdmin = Auth.user?.perfil === 'admin';
   const tbody   = document.getElementById('tbody-conv');
   if (!r.data.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);">Nenhum convênio cadastrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">Nenhum convênio cadastrado.</td></tr>';
     return;
   }
   tbody.innerHTML = r.data.map(c => `
@@ -174,6 +189,8 @@ async function carregarConv() {
       <td style="font-size:.82rem">${COB_LABELS[c.forma_cobranca] || c.forma_cobranca}</td>
       <td style="color:var(--text-muted);font-size:.82rem">—</td>
       <td style="color:var(--text-muted);font-size:.82rem">—</td>
+      <td style="font-size:.82rem">${_fmtVencimento(c.data_vencimento_contrato)}</td>
+      <td style="font-size:.82rem">${c.fone_whatsapp ? `<a href="https://wa.me/${c.fone_whatsapp}" target="_blank" style="color:var(--primary)">📱 ${c.fone_whatsapp}</a>` : '<span style="color:var(--text-muted)">—</span>'}</td>
       <td>${c.ativo ? '<span class="badge badge-green">Ativo</span>' : '<span class="badge badge-gray">Inativo</span>'}</td>
       <td>
         ${isAdmin ? `
@@ -208,9 +225,11 @@ async function editarConv(id) {
       ? 'convenio_paga_clinica' : c.forma_cobranca;
   document.getElementById('conv-encaminhamento').value       = c.encaminhamento || 'agente';
   document.getElementById('conv-prazo_pagamento_dias').value = c.prazo_pagamento_dias || '';
-  document.getElementById('conv-exige_autorizacao').checked  = !!c.exige_autorizacao;
-  document.getElementById('conv-instrucoes_agente').value    = c.instrucoes_agente || '';
-  document.getElementById('modal-conv-title').textContent    = 'Editar Convênio';
+  document.getElementById('conv-exige_autorizacao').checked         = !!c.exige_autorizacao;
+  document.getElementById('conv-data_vencimento_contrato').value    = c.data_vencimento_contrato ? c.data_vencimento_contrato.slice(0,10) : '';
+  document.getElementById('conv-fone_whatsapp').value               = c.fone_whatsapp || '';
+  document.getElementById('conv-instrucoes_agente').value           = c.instrucoes_agente || '';
+  document.getElementById('modal-conv-title').textContent           = 'Editar Convênio';
 
   // Seção Preços
   _renderPrecos(c.convenio_valores || []);
@@ -276,6 +295,17 @@ function fmtDecimal(v) {
   return parseFloat(v || 0).toFixed(2);
 }
 
+function _fmtVencimento(d) {
+  if (!d) return '<span style="color:var(--text-muted)">—</span>';
+  const dt   = new Date(d + 'T00:00:00');
+  const hoje = new Date(); hoje.setHours(0,0,0,0);
+  const diff = Math.ceil((dt - hoje) / 86400000);
+  const str  = dt.toLocaleDateString('pt-BR');
+  if (diff < 0)  return `<span style="color:#dc2626;font-weight:600">${str} (vencido)</span>`;
+  if (diff <= 30) return `<span style="color:#d97706;font-weight:600">${str} (${diff}d)</span>`;
+  return `<span>${str}</span>`;
+}
+
 // ── Coleta preços da tabela ──────────────────────────────────────────────────
 function _coletarValores() {
   return Array.from(document.querySelectorAll('#tbody-precos tr')).map(tr => {
@@ -314,8 +344,10 @@ document.getElementById('form-conv').addEventListener('submit', async (e) => {
     forma_cobranca:       document.getElementById('conv-forma_cobranca').value,
     encaminhamento:       document.getElementById('conv-encaminhamento').value,
     prazo_pagamento_dias: parseInt(document.getElementById('conv-prazo_pagamento_dias').value) || null,
-    exige_autorizacao:    document.getElementById('conv-exige_autorizacao').checked,
-    instrucoes_agente:    document.getElementById('conv-instrucoes_agente').value || null,
+    exige_autorizacao:          document.getElementById('conv-exige_autorizacao').checked,
+    data_vencimento_contrato:   document.getElementById('conv-data_vencimento_contrato').value || null,
+    fone_whatsapp:              document.getElementById('conv-fone_whatsapp').value.replace(/\D/g, '') || null,
+    instrucoes_agente:          document.getElementById('conv-instrucoes_agente').value || null,
   };
 
   // Inclui preços e profissionais somente ao editar

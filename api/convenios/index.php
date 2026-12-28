@@ -13,6 +13,31 @@ $method     = $_SERVER['REQUEST_METHOD'];
 $pdo        = db();
 $clinica_id = clinica_id($payload);
 
+// ── Migration idempotente: garante colunas novas em ambos os schemas ──────────
+_convenios_ensure_columns($pdo);
+
+function _convenios_ensure_columns(PDO $pdo): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    foreach (['condicoes_acesso', 'convenios'] as $tbl) {
+        foreach ([
+            'data_vencimento_contrato' => 'DATE NULL',
+            'fone_whatsapp'            => 'VARCHAR(20) NULL',
+        ] as $col => $def) {
+            try {
+                $r = $pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='{$tbl}' AND COLUMN_NAME='{$col}'");
+                if ((int)$r->fetchColumn() === 0) {
+                    $pdo->exec("ALTER TABLE {$tbl} ADD COLUMN {$col} {$def}");
+                }
+            } catch (Throwable $e) {
+                // Tabela pode não existir neste schema — ignora
+            }
+        }
+    }
+}
+
 if ($method === 'GET') {
     // v2: condicoes_acesso   v1: convenios
     $ativo_filter = isset($_GET['ativo']) ? ' AND ativo = ?' : '';
@@ -21,7 +46,8 @@ if ($method === 'GET') {
     try {
         $stmt = $pdo->prepare(
             "SELECT id, nome, tipo, apelidos, codigo_link, forma_cobranca,
-                    exige_autorizacao, instrucoes_agente, encaminhamento, ativo
+                    exige_autorizacao, instrucoes_agente, encaminhamento, ativo,
+                    data_vencimento_contrato, fone_whatsapp
              FROM condicoes_acesso
              WHERE clinica_id = ?{$ativo_filter}
              ORDER BY nome"
@@ -72,8 +98,9 @@ if ($method === 'POST') {
             'INSERT INTO condicoes_acesso
                 (clinica_id, tipo, nome, apelidos, codigo_link, forma_cobranca, exige_autorizacao,
                  limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
-                 instrucoes_agente, encaminhamento)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 instrucoes_agente, encaminhamento,
+                 data_vencimento_contrato, fone_whatsapp)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $clinica_id,
@@ -88,14 +115,17 @@ if ($method === 'POST') {
             $b['prazo_pagamento_dias']   ?? null,
             $b['instrucoes_agente']      ?? null,
             $b['encaminhamento']         ?? 'agente',
+            $b['data_vencimento_contrato'] ?? null,
+            $b['fone_whatsapp']            ?? null,
         ]);
     } else {
         $stmt = $pdo->prepare(
             'INSERT INTO convenios
                 (clinica_id, nome, apelidos, codigo_link, categoria, forma_cobranca, exige_autorizacao,
                  limite_sessoes_periodo, periodo_limite, prazo_pagamento_dias,
-                 instrucoes_agente, encaminhamento)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                 instrucoes_agente, encaminhamento,
+                 data_vencimento_contrato, fone_whatsapp)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $clinica_id,
@@ -110,6 +140,8 @@ if ($method === 'POST') {
             $b['prazo_pagamento_dias']   ?? null,
             $b['instrucoes_agente']      ?? null,
             $b['encaminhamento']         ?? 'agente',
+            $b['data_vencimento_contrato'] ?? null,
+            $b['fone_whatsapp']            ?? null,
         ]);
     }
 

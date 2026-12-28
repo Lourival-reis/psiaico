@@ -25,6 +25,16 @@ try {
     $usando_v2 = false;
 }
 
+// Migration idempotente: garante colunas novas
+foreach (['condicoes_acesso', 'convenios'] as $_tbl) {
+    foreach (['data_vencimento_contrato' => 'DATE NULL', 'fone_whatsapp' => 'VARCHAR(20) NULL'] as $_col => $_def) {
+        try {
+            $r = $pdo->query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='{$_tbl}' AND COLUMN_NAME='{$_col}'");
+            if ((int)$r->fetchColumn() === 0) $pdo->exec("ALTER TABLE {$_tbl} ADD COLUMN {$_col} {$_def}");
+        } catch (Throwable $e) {}
+    }
+}
+
 $table = $usando_v2 ? 'condicoes_acesso' : 'convenios';
 $stmt  = $pdo->prepare("SELECT * FROM {$table} WHERE id = ? AND clinica_id = ?");
 $stmt->execute([$id, $clinica_id]);
@@ -121,6 +131,7 @@ if ($method === 'PUT') {
         'nome', 'codigo_link', 'forma_cobranca', 'exige_autorizacao',
         'limite_sessoes_periodo', 'periodo_limite', 'prazo_pagamento_dias',
         'instrucoes_agente', 'encaminhamento', 'ativo',
+        'data_vencimento_contrato', 'fone_whatsapp',
     ];
     // Campos exclusivos de v2
     $v2_extras = ['tipo', 'apresentacao', 'exige_elegibilidade', 'padrao', 'ordem_apresentacao'];
