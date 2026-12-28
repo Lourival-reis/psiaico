@@ -206,6 +206,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Marca como lida (duplo check azul)
                 wa_mark_read($message_id, $clinica_id);
 
+                // Redirecionamento via wa.me: mensagem de plataforma/convênio que contém
+                // apenas o nome da origem + link wa.me com o telefone do paciente.
+                // Ex.: "Zenklub\nhttps://wa.me/5531999887766"
+                // Nesse caso o agente não responde ao remetente (plataforma) mas sim
+                // ao número extraído do link, usando o texto restante como primeira mensagem.
+                $numero_redirect = _wa_extrair_numero_wame($texto);
+                if ($numero_redirect) {
+                    _wa_log('redirect_wame', [
+                        'remetente_original' => $from,
+                        'responder_para'     => $numero_redirect,
+                        'texto_original'     => $texto,
+                    ]);
+                    $from  = $numero_redirect;
+                    // Remove o link; o que restar (ex.: "Zenklub") vai para o agente
+                    // para disparar a detecção de convênio. Se sobrar vazio, usa "Olá".
+                    $texto = trim(preg_replace('#https?://wa\.me/\S+#i', '', $texto));
+                    if ($texto === '') $texto = 'Olá';
+                }
+
                 // Processa com o agente e responde (vazio = IA pausada pelo CRM)
                 try {
                     $resposta = agent_processar($from, $texto, $clinica_id);
@@ -226,6 +245,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 http_response_code(405);
 
 // ── Deduplicação de mensagens ─────────────────────────────────────────────────
+
+/**
+ * Extrai o número de telefone de um link wa.me presente no texto.
+ * Aceita https://wa.me/5531999887766 ou wa.me/5531999887766 (sem protocolo).
+ * Retorna o número limpo (só dígitos) ou null se não encontrar.
+ */
+function _wa_extrair_numero_wame(string $texto): ?string {
+    if (preg_match('#(?:https?://)?wa\.me/(\d{10,15})#i', $texto, $m)) {
+        return $m[1];
+    }
+    return null;
+}
 
 /**
  * Tenta marcar a mensagem como processada de forma atômica via INSERT IGNORE.
