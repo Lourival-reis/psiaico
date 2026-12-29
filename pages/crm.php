@@ -597,6 +597,12 @@ include __DIR__ . '/../components/layout.php';
 
 <?php
 $inline_js = <<<'JS'
+// ── Helpers locais ─────────────────────────────────────────
+function _esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
 // ── Estado global ─────────────────────────────────────────
 let _view        = 'kanban';
 let _etapas      = [];
@@ -1101,8 +1107,6 @@ function setDrawerTab(tab) {
     document.getElementById(`tab-btn-${t}`).classList.toggle('active', t === tab);
   });
 }
-
-// _esc definida globalmente em app.js
 
 // ── Init ───────────────────────────────────────────────────
 carregarLeads();
