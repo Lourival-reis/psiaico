@@ -64,7 +64,7 @@ if ($method === 'GET') {
         LEFT JOIN cobrancas cb  ON cb.sessao_id = s.id AND cb.clinica_id = ?
         WHERE s.clinica_id = ?
           AND " . implode(' AND ', $where) . "
-        ORDER BY s.inicio DESC
+        ORDER BY COALESCE(cb.pago_em, DATE(s.inicio)) DESC
     ";
     $params = array_merge([$clinica_id, $clinica_id, $clinica_id], $where_params);
 
