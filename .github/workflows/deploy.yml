@@ -3,7 +3,7 @@ name: Deploy para Hostinger
 on:
   push:
     branches:
-      - main   # dispara a cada push na branch main
+      - main
 
 jobs:
   deploy:
@@ -17,33 +17,41 @@ jobs:
       - name: Instalar lftp
         run: sudo apt-get install -y lftp
 
-      - name: Deploy via FTPS (lftp)
+      - name: Deploy via FTPS
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASS: ${{ secrets.FTP_PASS }}
         run: |
-          lftp -c "
-            set ftps:initial-prot '';
-            set ftp:ssl-force true;
-            set ftp:ssl-protect-data true;
-            set ssl:verify-certificate false;
-            set ftp:passive-mode true;
-            set net:timeout 30;
-            set net:max-retries 5;
-            set net:reconnect-interval-base 5;
-            open -u '$FTP_USER','$FTP_PASS' -p 21 ftps://$FTP_HOST;
-            mirror --reverse --verbose \
-              --exclude-glob '.git*' \
-              --exclude-glob '.git*/' \
-              --exclude-glob 'node_modules/' \
-              --exclude-glob 'sql/*.sql' \
-              --exclude-glob 'sql/dump_*' \
-              --exclude-glob 'sql/backup_*' \
-              --exclude-glob '.claude/' \
-              --exclude-glob 'api/diag.php' \
-              --exclude-glob 'tests/' \
-              --exclude-glob '*.md' \
-              ./ psiaico/;
-            bye
-          "
+          # Credenciais via .netrc — evita quoting de senha no script lftp
+          printf 'machine %s login %s password %s\n' \
+            "$FTP_HOST" "$FTP_USER" "$FTP_PASS" > ~/.netrc
+          chmod 600 ~/.netrc
+
+          # Script lftp em arquivo temporário — $FTP_HOST expande aqui
+          cat > /tmp/deploy.lftp << EOF
+          set ftps:initial-prot ""
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate false
+          set ftp:passive-mode true
+          set net:timeout 30
+          set net:max-retries 5
+          set net:reconnect-interval-base 5
+          open ftps://$FTP_HOST
+          mirror --reverse --verbose \\
+            --exclude-glob .git \\
+            --exclude-glob .git/ \\
+            --exclude-glob .claude/ \\
+            --exclude-glob node_modules/ \\
+            --exclude-glob tests/ \\
+            --exclude sql/.*\\.sql \\
+            --exclude .*\\.md \\
+            ./ psiaico/
+          bye
+          EOF
+
+          lftp -f /tmp/deploy.lftp
+          STATUS=$?
+          rm -f ~/.netrc /tmp/deploy.lftp
+          exit $STATUS
