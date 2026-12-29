@@ -132,8 +132,8 @@ include __DIR__ . '/../components/layout.php';
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Valor Recebido (R$)</label>
-              <input type="number" class="form-control" id="rp-valor" step="0.01" min="0">
+              <label class="form-label">Valor Recebido (R$) <span id="rp-valor-ref" style="font-weight:400;color:var(--text-muted);font-size:.8rem;"></span></label>
+              <input type="number" class="form-control" id="rp-valor" step="0.01" min="0" placeholder="0,00">
             </div>
             <button class="btn btn-primary" style="width:100%" onclick="registrarPagamento()">Confirmar Recebimento</button>
           </div>
@@ -556,7 +556,8 @@ function _abrirPainelPagamento(s) {
     pagoAcoes.style.display  = 'none';
     document.getElementById('rp-data').value  = new Date().toISOString().slice(0,10);
     document.getElementById('rp-forma').value = 'pix';
-    document.getElementById('rp-valor').value = vt > 0 ? vt.toFixed(2) : '';
+    document.getElementById('rp-valor').value = vt.toFixed(2);
+    document.getElementById('rp-valor-ref').textContent = vt > 0 ? `(sessão: ${fmtM(vt)})` : '';
   }
 }
 
