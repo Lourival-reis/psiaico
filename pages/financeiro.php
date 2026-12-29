@@ -623,13 +623,12 @@ async function estornarPagamento() {
     toast('Cobrança não encontrada.', 'error'); return;
   }
   if (!confirm('Estornar pagamento desta sessão?')) return;
-  // PUT na cobrança para voltar a 'aberta'
-  const r = await fetch(`/api/financeiro/receber.php?id=${_recSessaoSelecionada.cobranca_id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type':'application/json', 'Authorization': 'Bearer ' + (localStorage.getItem('token')||sessionStorage.getItem('token')) },
-    body: JSON.stringify({ status: 'aberta' }),
-  }).then(r=>r.json()).catch(()=>null);
-  // If endpoint doesn't exist, just reload
+  const r = await put(`/financeiro/receber.php?id=${_recSessaoSelecionada.cobranca_id}`, {});
+  if (r?.ok) {
+    toast('Pagamento estornado.', 'success');
+  } else {
+    toast(r?.message || 'Erro ao estornar.', 'error');
+  }
   _recSessaoSelecionada = null;
   _fecharPainelPagamento();
   _recLoaded = false; carregarReceber();

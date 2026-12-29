@@ -156,4 +156,33 @@ if ($method === 'POST') {
     json_ok(['baixa' => true, 'pago_em' => $pago_em, 'valor_devido' => $val_devido, 'valor_pago' => $val_pago]);
 }
 
+// ── PUT — estornar pagamento ──────────────────────────────────────────────────
+if ($method === 'PUT') {
+    auth_role('admin', 'financeiro');
+    $cob_id = (int)($_GET['id'] ?? 0);
+    if (!$cob_id) json_error('id da cobrança obrigatório.', 422);
+
+    $stmt = $pdo->prepare('SELECT id, sessao_id FROM cobrancas WHERE id = ? AND clinica_id = ?');
+    $stmt->execute([$cob_id, $clinica_id]);
+    $cob = $stmt->fetch();
+    if (!$cob) json_error('Cobrança não encontrada.', 404);
+
+    try {
+        $pdo->prepare(
+            "UPDATE cobrancas
+             SET status = 'aberta', pago_em = NULL, metodo = NULL,
+                 forma_pagamento = NULL, valor_pago = NULL, validacao = NULL
+             WHERE id = ?"
+        )->execute([$cob_id]);
+    } catch (Throwable $e) {
+        error_log('[fin estorno] ' . $e->getMessage());
+        json_error('Erro ao estornar pagamento.', 500);
+    }
+
+    auditar((string)$payload['sub'], 'estorno_recebimento', 'cobrancas', $cob_id,
+        null, ['cobranca_id' => $cob_id], $clinica_id);
+
+    json_ok(['estornado' => true]);
+}
+
 json_error('Método não permitido.', 405);
