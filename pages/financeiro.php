@@ -116,6 +116,16 @@ include __DIR__ . '/../components/layout.php';
           <div id="rec-form-campos">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
               <div class="form-group">
+                <label class="form-label">Valor a Receber (R$)</label>
+                <input type="number" class="form-control" id="rp-devido" step="0.01" min="0" placeholder="0,00">
+              </div>
+              <div class="form-group">
+                <label class="form-label">Valor Recebido (R$)</label>
+                <input type="number" class="form-control" id="rp-valor" step="0.01" min="0" placeholder="0,00">
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+              <div class="form-group">
                 <label class="form-label">Data do Pagamento *</label>
                 <input type="date" class="form-control" id="rp-data">
               </div>
@@ -130,10 +140,6 @@ include __DIR__ . '/../components/layout.php';
                   <option value="outro">Outro</option>
                 </select>
               </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Valor Recebido (R$) <span id="rp-valor-ref" style="font-weight:400;color:var(--text-muted);font-size:.8rem;"></span></label>
-              <input type="number" class="form-control" id="rp-valor" step="0.01" min="0" placeholder="0,00">
             </div>
             <button class="btn btn-primary" style="width:100%" onclick="registrarPagamento()">Confirmar Recebimento</button>
           </div>
@@ -492,15 +498,17 @@ function _renderTabelaReceber() {
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem">Nenhuma sessão no período.</td></tr>';
   } else {
     tbody.innerHTML = _recRows.map(s => {
-      const vt = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
-      if (s.status_pag === 'paga') totPago += vt; else totPend += vt;
+      const vt     = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
+      const devido = s.valor_devido ?? vt;
+      const pago   = s.valor_pago   ?? (s.status_pag === 'paga' ? devido : 0);
+      if (s.status_pag === 'paga') totPago += pago; else totPend += devido;
       const isSel = _recSessaoSelecionada?.id === s.id;
       return `<tr class="rec-row${isSel ? ' selected' : ''}" onclick="selecionarSessao(${s.id})">
         <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
         <td><strong>${_esc(s.paciente_nome || '—')}</strong></td>
         <td style="font-size:.82rem">${_esc(s.psicologa_nome || '—')}</td>
         <td style="font-size:.82rem">${_esc(s.servico_nome || '—')}</td>
-        <td style="text-align:right;font-weight:600">${fmtM(vt)}</td>
+        <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
         <td>${badgeSessao(s.status_sessao)}</td>
         <td>${badgePag(s.status_pag)}</td>
       </tr>`;
@@ -545,19 +553,29 @@ function _abrirPainelPagamento(s) {
   const pagoAcoes  = document.getElementById('rec-pago-acoes');
 
   if (jaPago) {
-    const forma = s.forma_pag_cobranca || s.metodo || '—';
+    const forma    = s.forma_pag_cobranca || s.metodo || '—';
+    const devido   = s.valor_devido  ?? vt;
+    const recebido = s.valor_pago    ?? devido;
+    const diff     = recebido - devido;
+    const diffStr  = diff === 0 ? '' :
+      diff > 0 ? ` <span style="color:#059669">(+${fmtM(diff)})</span>` :
+                 ` <span style="color:#dc2626">(${fmtM(diff)})</span>`;
     pagoInfo.style.display = '';
-    pagoInfo.innerHTML = `✅ <strong>Pago em ${fmtD(s.pago_em)}</strong> · ${_esc(forma)}<br>Valor: <strong>${fmtM(vt)}</strong>`;
+    pagoInfo.innerHTML =
+      `✅ <strong>Pago em ${fmtD(s.pago_em)}</strong> · ${_esc(forma)}<br>` +
+      `A receber: <strong>${fmtM(devido)}</strong> &nbsp;·&nbsp; ` +
+      `Recebido: <strong>${fmtM(recebido)}</strong>${diffStr}`;
     formCampos.style.display = 'none';
     pagoAcoes.style.display  = '';
   } else {
+    const devido = s.valor_devido ?? vt;
     pagoInfo.style.display   = 'none';
     formCampos.style.display = '';
     pagoAcoes.style.display  = 'none';
-    document.getElementById('rp-data').value  = new Date().toISOString().slice(0,10);
-    document.getElementById('rp-forma').value = 'pix';
-    document.getElementById('rp-valor').value = vt.toFixed(2);
-    document.getElementById('rp-valor-ref').textContent = vt > 0 ? `(sessão: ${fmtM(vt)})` : '';
+    document.getElementById('rp-devido').value = devido.toFixed(2);
+    document.getElementById('rp-valor').value  = devido.toFixed(2);
+    document.getElementById('rp-data').value   = new Date().toISOString().slice(0,10);
+    document.getElementById('rp-forma').value  = 'pix';
   }
 }
 
@@ -565,6 +583,7 @@ async function registrarPagamento() {
   if (!_recSessaoSelecionada) return;
   const pagoEm = document.getElementById('rp-data').value;
   const forma  = document.getElementById('rp-forma').value;
+  const devido = parseFloat(document.getElementById('rp-devido').value);
   const valor  = parseFloat(document.getElementById('rp-valor').value);
   if (!pagoEm) { toast('Informe a data do pagamento.', 'error'); return; }
 
@@ -572,6 +591,7 @@ async function registrarPagamento() {
     sessao_id:       _recSessaoSelecionada.id,
     pago_em:         pagoEm,
     forma_pagamento: forma,
+    valor_devido:    isNaN(devido) ? valor : devido,
     valor_pago:      valor,
   });
   if (r?.ok) {

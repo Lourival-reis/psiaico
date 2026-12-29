@@ -43,6 +43,8 @@ if ($method === 'GET') {
                sv.nome AS servico_nome,
                cb.id AS cobranca_id,
                cb.status AS status_cobranca,
+               cb.valor AS valor_devido_cob,
+               cb.valor_pago,
                cb.pago_em,
                cb.forma_pagamento AS forma_pag_cobranca,
                cb.metodo
@@ -70,7 +72,12 @@ if ($method === 'GET') {
 
     foreach ($rows as &$r) {
         $r['status_pag']  = $r['status_cobranca'] === 'paga' ? 'paga' : 'pendente';
-        $r['valor_total'] = (float)$r['valor_paciente'] + (float)$r['valor_terceiro'];
+        $vt = (float)$r['valor_paciente'] + (float)$r['valor_terceiro'];
+        // valor_devido: usa o da cobrança se existir, senão usa o da sessão
+        $r['valor_devido'] = $r['valor_devido_cob'] !== null ? (float)$r['valor_devido_cob'] : $vt;
+        // valor_pago: usa o da cobrança se existir, senão equals valor_devido
+        $r['valor_pago']   = $r['valor_pago'] !== null ? (float)$r['valor_pago'] : $r['valor_devido'];
+        $r['valor_total']  = $vt;
     }
     unset($r);
 
@@ -100,11 +107,11 @@ if ($method === 'POST') {
     $sessao = $ses->fetch();
     if (!$sessao) json_error('Sessão não encontrada.', 404);
 
-    $pago_em  = $b['pago_em']         ?? date('Y-m-d');
-    $forma    = $b['forma_pagamento'] ?? 'outro';
-    $val_pago = isset($b['valor_pago'])
-                  ? (float)$b['valor_pago']
-                  : ((float)$sessao['valor_paciente'] + (float)$sessao['valor_terceiro']);
+    $vt_sessao  = (float)$sessao['valor_paciente'] + (float)$sessao['valor_terceiro'];
+    $pago_em    = $b['pago_em']          ?? date('Y-m-d');
+    $forma      = $b['forma_pagamento']  ?? 'outro';
+    $val_devido = isset($b['valor_devido']) ? (float)$b['valor_devido'] : $vt_sessao;
+    $val_pago   = isset($b['valor_pago'])   ? (float)$b['valor_pago']   : $val_devido;
 
     try {
         $existing = $pdo->prepare('SELECT id FROM cobrancas WHERE sessao_id = ? AND clinica_id = ?');
@@ -113,16 +120,19 @@ if ($method === 'POST') {
 
         if ($cob_id) {
             $pdo->prepare(
-                "UPDATE cobrancas SET status = 'paga', pago_em = ?, metodo = ?, forma_pagamento = ?, validacao = 'manual'
+                "UPDATE cobrancas
+                 SET status = 'paga', valor = ?, valor_pago = ?,
+                     pago_em = ?, metodo = ?, forma_pagamento = ?, validacao = 'manual'
                  WHERE id = ?"
-            )->execute([$pago_em, $forma, $forma, $cob_id]);
+            )->execute([$val_devido, $val_pago, $pago_em, $forma, $forma, $cob_id]);
         } else {
             $pdo->prepare(
                 "INSERT INTO cobrancas
-                   (clinica_id, sessao_id, pagador, valor, vencimento, status, metodo, forma_pagamento, pago_em, validacao)
-                 VALUES (?, ?, 'paciente', ?, ?, 'paga', ?, ?, ?, 'manual')"
+                   (clinica_id, sessao_id, pagador, valor, valor_pago, vencimento,
+                    status, metodo, forma_pagamento, pago_em, validacao)
+                 VALUES (?, ?, 'paciente', ?, ?, ?, 'paga', ?, ?, ?, 'manual')"
             )->execute([
-                $clinica_id, $sessao_id, $val_pago,
+                $clinica_id, $sessao_id, $val_devido, $val_pago,
                 $sessao['inicio'] ? substr($sessao['inicio'], 0, 10) : date('Y-m-d'),
                 $forma, $forma, $pago_em,
             ]);
@@ -133,10 +143,10 @@ if ($method === 'POST') {
     }
 
     auditar((string)$payload['sub'], 'baixa_recebimento', 'sessoes', $sessao_id,
-        null, ['pago_em' => $pago_em, 'forma' => $forma, 'valor' => $val_pago],
+        null, ['pago_em' => $pago_em, 'forma' => $forma, 'valor_devido' => $val_devido, 'valor_pago' => $val_pago],
         $clinica_id);
 
-    json_ok(['baixa' => true, 'pago_em' => $pago_em, 'valor' => $val_pago]);
+    json_ok(['baixa' => true, 'pago_em' => $pago_em, 'valor_devido' => $val_devido, 'valor_pago' => $val_pago]);
 }
 
 json_error('Método não permitido.', 405);

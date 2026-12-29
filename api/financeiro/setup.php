@@ -50,4 +50,15 @@ function fin_ensure_schema(PDO $pdo): void {
             $pdo->exec("ALTER TABLE cobrancas ADD COLUMN forma_pagamento VARCHAR(50) NULL AFTER metodo");
         }
     } catch (Throwable $e) {}
+
+    // Garante coluna valor_pago em cobrancas (pode diferir de valor quando há desconto/acréscimo)
+    try {
+        $r = $pdo->query(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cobrancas' AND COLUMN_NAME = 'valor_pago'"
+        );
+        if ((int)$r->fetchColumn() === 0) {
+            $pdo->exec("ALTER TABLE cobrancas ADD COLUMN valor_pago DECIMAL(10,2) NULL AFTER forma_pagamento");
+        }
+    } catch (Throwable $e) {}
 }
