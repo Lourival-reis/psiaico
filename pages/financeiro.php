@@ -411,6 +411,10 @@ include __DIR__ . '/../components/layout.php';
 <?php
 $inline_js = <<<'JS'
 // ── Helpers ──────────────────────────────────────────────────────────────────
+function _esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 function fmtM(v) {
   return 'R$ ' + parseFloat(v || 0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
 }
