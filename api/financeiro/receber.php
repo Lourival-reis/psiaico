@@ -85,7 +85,7 @@ if ($method === 'GET') {
 
 // ── POST — registrar baixa (pagamento recebido) ───────────────────────────────
 if ($method === 'POST') {
-    auth_role(['admin', 'financeiro']);
+    auth_role('admin', 'financeiro');
     $b         = body();
     $sessao_id = (int)($b['sessao_id'] ?? 0);
     if (!$sessao_id) json_error('sessao_id obrigatório.', 422);

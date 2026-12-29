@@ -38,7 +38,7 @@ if ($method === 'GET') {
 
 // ── POST — criar conta a pagar ────────────────────────────────────────────────
 if ($method === 'POST') {
-    auth_role(['admin', 'financeiro']);
+    auth_role('admin', 'financeiro');
     $b     = body();
     $erros = [];
     if (empty($b['descricao']))  $erros['descricao']  = 'Obrigatório';
@@ -71,7 +71,7 @@ if ($method === 'POST') {
 
 // ── PUT — atualizar ou registrar baixa ───────────────────────────────────────
 if ($method === 'PUT') {
-    auth_role(['admin', 'financeiro']);
+    auth_role('admin', 'financeiro');
     $id = (int)($_GET['id'] ?? 0);
     if (!$id) json_error('ID inválido.', 400);
 
@@ -115,7 +115,7 @@ if ($method === 'PUT') {
 
 // ── DELETE — cancelar conta ───────────────────────────────────────────────────
 if ($method === 'DELETE') {
-    auth_role(['admin', 'financeiro']);
+    auth_role('admin', 'financeiro');
     $id = (int)($_GET['id'] ?? 0);
     if (!$id) json_error('ID inválido.', 400);
     $stmt = $pdo->prepare('SELECT * FROM contas_pagar WHERE id = ? AND clinica_id = ?');
