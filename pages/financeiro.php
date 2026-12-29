@@ -95,10 +95,11 @@ include __DIR__ . '/../components/layout.php';
             <th>Serviço</th>
             <th style="text-align:right">Valor</th>
             <th>Sessão</th>
+            <th>Recebido em</th>
             <th>Pagamento</th>
           </tr></thead>
           <tbody id="tbody-receber">
-            <tr><td colspan="7" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
+            <tr><td colspan="8" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
           </tbody>
         </table>
       </div>
@@ -509,7 +510,7 @@ function _renderTabelaReceber() {
   let totPago = 0, totPend = 0;
 
   if (!_recRows.length) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:2rem">Nenhuma sessão no período.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:2rem">Nenhuma sessão no período.</td></tr>';
   } else {
     tbody.innerHTML = _recRows.map(s => {
       const vt     = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
@@ -524,6 +525,7 @@ function _renderTabelaReceber() {
         <td style="font-size:.82rem">${_esc(s.servico_nome || '—')}</td>
         <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
         <td>${badgeSessao(s.status_sessao)}</td>
+        <td style="font-size:.82rem">${s.pago_em ? fmtD(s.pago_em) : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${badgePag(s.status_pag)}</td>
       </tr>`;
     }).join('');
