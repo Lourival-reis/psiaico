@@ -13,32 +13,37 @@ jobs:
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 2   # necessário para detectar arquivos alterados
 
-      - name: Deploy via FTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          server:     ${{ secrets.FTP_HOST }}
-          username:   ${{ secrets.FTP_USER }}
-          password:   ${{ secrets.FTP_PASS }}
-          port:       21
-          protocol:   ftps
-          security:   loose
-          server-dir: psiaico/   # ← FTP conecta em public_html/, então só psiaico/ aqui
-          local-dir:  ./
-          state-name: .ftp-state-v5.json
-          timeout:    120000
-          dangerous-clean-slate: false
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/node_modules/**
-            sql/dump_*.sql
-            sql/backup_*.sql
-            tests/**
-            sql/*.sql
-            .claude/**
-            api/diag.php
-            api/**/diag*.php
-            *.md
+      - name: Instalar lftp
+        run: sudo apt-get install -y lftp
+
+      - name: Deploy via FTPS (lftp)
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+        run: |
+          lftp -c "
+            set ftps:initial-prot '';
+            set ftp:ssl-force true;
+            set ftp:ssl-protect-data true;
+            set ssl:verify-certificate false;
+            set ftp:passive-mode true;
+            set net:timeout 30;
+            set net:max-retries 5;
+            set net:reconnect-interval-base 5;
+            open -u '$FTP_USER','$FTP_PASS' -p 21 ftps://$FTP_HOST;
+            mirror --reverse --verbose \
+              --exclude-glob '.git*' \
+              --exclude-glob '.git*/' \
+              --exclude-glob 'node_modules/' \
+              --exclude-glob 'sql/*.sql' \
+              --exclude-glob 'sql/dump_*' \
+              --exclude-glob 'sql/backup_*' \
+              --exclude-glob '.claude/' \
+              --exclude-glob 'api/diag.php' \
+              --exclude-glob 'tests/' \
+              --exclude-glob '*.md' \
+              ./ psiaico/;
+            bye
+          "
