@@ -1102,15 +1102,7 @@ function setDrawerTab(tab) {
   });
 }
 
-// ── Escape HTML ────────────────────────────────────────────
-function _esc(s) {
-  if (!s) return '';
-  return String(s)
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;');
-}
+// _esc definida globalmente em app.js
 
 // ── Init ───────────────────────────────────────────────────
 carregarLeads();

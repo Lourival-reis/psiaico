@@ -42,6 +42,17 @@ const post   = (p, b) => api('POST',   p, b);
 const put    = (p, b) => api('PUT',    p, b);
 const del    = (p)    => api('DELETE', p);
 
+// ── Escape HTML (previne XSS em templates string) ──────────
+function _esc(s) {
+  if (s == null) return '';
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // ── Toast ──────────────────────────────────────────────────
 function toast(msg, type = 'default', duration = 3000) {
   let container = document.getElementById('toast-container');
