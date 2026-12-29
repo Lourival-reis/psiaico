@@ -22,17 +22,24 @@ if ($method === 'GET') {
     $di         = $_GET['data_inicio'] ?? date('Y-m-d', strtotime('-7 days'));
     $df         = $_GET['data_fim']    ?? date('Y-m-d', strtotime('+21 days'));
     $psi_id     = !empty($_GET['psicologa_id']) ? (int)$_GET['psicologa_id'] : null;
+    $pac_id     = !empty($_GET['paciente_id'])  ? (int)$_GET['paciente_id']  : null;
     $status_pag = $_GET['status_pag'] ?? '';
 
     $where        = [
         "DATE(s.inicio) BETWEEN ? AND ?",
-        "s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada','falta')"
+        // Sessões ativas OU sessões canceladas/falta que tenham cobrança paga (registro financeiro preservado)
+        "(s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada','falta')
+          OR cb.status = 'paga')"
     ];
     $where_params = [$clinica_id, $di, $df];
 
     if ($psi_id) {
         $where[]        = 's.psicologa_id = ?';
         $where_params[] = $psi_id;
+    }
+    if ($pac_id) {
+        $where[]        = 's.paciente_id = ?';
+        $where_params[] = $pac_id;
     }
 
     $sql = "

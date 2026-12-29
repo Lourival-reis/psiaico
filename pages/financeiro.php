@@ -71,6 +71,9 @@ include __DIR__ . '/../components/layout.php';
       <select id="rec-psi" class="form-control" style="max-width:200px;" onchange="carregarReceber()">
         <option value="">Todos os profissionais</option>
       </select>
+      <select id="rec-pac" class="form-control" style="max-width:220px;" onchange="carregarReceber()">
+        <option value="">Todos os pacientes</option>
+      </select>
       <select id="rec-status" class="form-control" style="width:170px;" onchange="carregarReceber()">
         <option value="">Todos</option>
         <option value="pendente">Pendentes</option>
@@ -465,9 +468,14 @@ let _recSessaoSelecionada = null;
 
 function badgeSessao(st) {
   const map = {
-    agendada:   ['badge-sessao-agendada',   'Agendada'],
-    confirmada: ['badge-sessao-confirmada', 'Confirmada'],
-    realizada:  ['badge-sessao-realizada',  'Realizada'],
+    agendada:                ['badge-sessao-agendada',    'Agendada'],
+    confirmada:              ['badge-sessao-confirmada',  'Confirmada'],
+    realizada:               ['badge-sessao-realizada',   'Realizada'],
+    cancelada_paciente:      ['badge-cancelada',          'Canc. Paciente'],
+    cancelada_paciente_tardio:['badge-cancelada',         'Canc. Tardio'],
+    cancelada_clinica:       ['badge-cancelada',          'Canc. Clínica'],
+    falta:                   ['badge-vencida',            'Falta'],
+    expirada:                ['badge-cancelada',          'Expirada'],
   };
   const [cls, txt] = map[st] || ['badge-pendente', st || '—'];
   return `<span class="badge ${cls}">${txt}</span>`;
@@ -480,9 +488,11 @@ async function carregarReceber() {
   const di  = document.getElementById('rec-di').value;
   const df  = document.getElementById('rec-df').value;
   const psi = document.getElementById('rec-psi').value;
+  const pac = document.getElementById('rec-pac').value;
   const st  = document.getElementById('rec-status').value;
   const params = new URLSearchParams({ data_inicio:di, data_fim:df });
   if (psi) params.set('psicologa_id', psi);
+  if (pac) params.set('paciente_id', pac);
   if (st)  params.set('status_pag', st);
   const r = await get('/financeiro/receber.php?' + params);
   if (!r?.ok) { toast('Erro ao carregar recebimentos', 'error'); return; }
@@ -887,8 +897,17 @@ async function carregarRelatorio() {
     _psiList = rp.data;
     ['rec-psi','rep-psi'].forEach(id => {
       const sel = document.getElementById(id);
-      rp.data.forEach(p => sel.innerHTML += `<option value="${p.id}">${p.nome_exibicao}</option>`);
+      rp.data.forEach(p => sel.innerHTML += `<option value="${p.id}">${_esc(p.nome_exibicao)}</option>`);
     });
+  }
+
+  // Preenche select de pacientes
+  const rpac = await get('/pacientes/index.php?ativo=1');
+  if (rpac?.ok) {
+    const sel = document.getElementById('rec-pac');
+    rpac.data
+      .sort((a,b) => (a.nome_registro||'').localeCompare(b.nome_registro||''))
+      .forEach(p => sel.innerHTML += `<option value="${p.id}">${_esc(p.nome_registro || p.nome_social || '—')}</option>`);
   }
 
   // Defaults de datas
