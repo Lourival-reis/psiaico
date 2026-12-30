@@ -163,8 +163,9 @@ include __DIR__ . '/../components/layout.php';
 <div class="fin-panel" id="panel-pagar">
   <div class="card" style="margin-bottom:1rem;">
     <div class="card-body" style="padding:.75rem 1rem;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;">
-      <input type="date" id="pag-di" class="form-control" style="width:155px;" onchange="carregarPagar()">
-      <input type="date" id="pag-df" class="form-control" style="width:155px;" onchange="carregarPagar()">
+      <input type="date" id="pag-di" class="form-control" style="width:155px;">
+      <input type="date" id="pag-df" class="form-control" style="width:155px;">
+      <button class="btn btn-outline btn-sm" onclick="carregarPagar()">Aplicar</button>
       <select id="pag-status" class="form-control" style="width:160px;" onchange="carregarPagar()">
         <option value="">Todos</option>
         <option value="aberta">Em aberto</option>
