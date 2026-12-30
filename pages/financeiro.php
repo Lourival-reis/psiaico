@@ -921,12 +921,14 @@ async function carregarRelatorio() {
   // Defaults de datas
   const hoje = new Date();
   const ini  = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  const fim  = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0); // último dia do mês
   const diStr = ini.toISOString().slice(0,10);
   const dfStr = hoje.toISOString().slice(0,10);
+  const dfMes = fim.toISOString().slice(0,10);
   const mes   = hoje.toISOString().slice(0,7);
 
   document.getElementById('rec-di').value  = diStr;
-  document.getElementById('rec-df').value  = dfStr;
+  document.getElementById('rec-df').value  = dfMes;
   ['pag-di','rel-di'].forEach(id => document.getElementById(id).value = diStr);
   ['pag-df','rel-df'].forEach(id => document.getElementById(id).value = dfStr);
   document.getElementById('rep-mes').value = mes;
