@@ -66,6 +66,7 @@ include __DIR__ . '/../components/layout.php';
 <div class="fin-panel active" id="panel-receber">
   <div class="card" style="margin-bottom:1rem;">
     <div class="card-body" style="padding:.75rem 1rem;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;">
+      <span style="font-size:.8rem;color:var(--text-muted);white-space:nowrap">Recebimento:</span>
       <input type="date" id="rec-di" class="form-control" style="width:155px;">
       <input type="date" id="rec-df" class="form-control" style="width:155px;">
       <button class="btn btn-outline btn-sm" onclick="carregarReceber()">Aplicar</button>
@@ -90,14 +91,14 @@ include __DIR__ . '/../components/layout.php';
       <div class="table-wrapper">
         <table class="table">
           <thead><tr>
-            <th>Recebido em</th>
-            <th>Data da Sessão</th>
+            <th>Data Recebimento</th>
+            <th>Sessão</th>
+            <th style="text-align:right">Valor</th>
+            <th>Pago</th>
             <th>Paciente</th>
             <th>Profissional</th>
             <th>Serviço</th>
-            <th style="text-align:right">Valor</th>
-            <th>Sessão</th>
-            <th>Pagamento</th>
+            <th>Data e Hora Sessão</th>
           </tr></thead>
           <tbody id="tbody-receber">
             <tr><td colspan="8" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
@@ -522,13 +523,13 @@ function _renderTabelaReceber() {
       const isSel = _recSessaoSelecionada?.id === s.id;
       return `<tr class="rec-row${isSel ? ' selected' : ''}" onclick="selecionarSessao(${s.id})">
         <td style="font-size:.82rem;font-weight:600">${s.pago_em ? fmtD(s.pago_em) : '<span style="color:var(--text-muted)">—</span>'}</td>
-        <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
+        <td>${badgeSessao(s.status_sessao)}</td>
+        <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
+        <td>${badgePag(s.status_pag)}</td>
         <td><strong>${_esc(s.paciente_nome || '—')}</strong></td>
         <td style="font-size:.82rem">${_esc(s.psicologa_nome || '—')}</td>
         <td style="font-size:.82rem">${_esc(s.servico_nome || '—')}</td>
-        <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
-        <td>${badgeSessao(s.status_sessao)}</td>
-        <td>${badgePag(s.status_pag)}</td>
+        <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
       </tr>`;
     }).join('');
   }
