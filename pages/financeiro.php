@@ -66,8 +66,9 @@ include __DIR__ . '/../components/layout.php';
 <div class="fin-panel active" id="panel-receber">
   <div class="card" style="margin-bottom:1rem;">
     <div class="card-body" style="padding:.75rem 1rem;display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;">
-      <input type="date" id="rec-di" class="form-control" style="width:155px;" onchange="carregarReceber()">
-      <input type="date" id="rec-df" class="form-control" style="width:155px;" onchange="carregarReceber()">
+      <input type="date" id="rec-di" class="form-control" style="width:155px;">
+      <input type="date" id="rec-df" class="form-control" style="width:155px;">
+      <button class="btn btn-outline btn-sm" onclick="carregarReceber()">Aplicar</button>
       <select id="rec-psi" class="form-control" style="max-width:200px;" onchange="carregarReceber()">
         <option value="">Todos os profissionais</option>
       </select>
