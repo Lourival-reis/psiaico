@@ -26,12 +26,13 @@ if ($method === 'GET') {
     $status_pag = $_GET['status_pag'] ?? '';
 
     $where        = [
-        "COALESCE(cb.pago_em, DATE(s.inicio)) BETWEEN ? AND ?",
+        // Recebidos: filtra pelo pago_em. Pendentes: mostra a partir da data de início (pela data da sessão)
+        "(cb.pago_em BETWEEN ? AND ? OR (cb.pago_em IS NULL AND DATE(s.inicio) >= ?))",
         // Sessões ativas OU sessões canceladas/falta que tenham cobrança paga (registro financeiro preservado)
         "(s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada','falta')
           OR cb.status = 'paga')"
     ];
-    $where_params = [$clinica_id, $di, $df];
+    $where_params = [$clinica_id, $di, $df, $di];
 
     if ($psi_id) {
         $where[]        = 's.psicologa_id = ?';
