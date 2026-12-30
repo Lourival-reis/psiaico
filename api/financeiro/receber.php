@@ -26,7 +26,7 @@ if ($method === 'GET') {
     $status_pag = $_GET['status_pag'] ?? '';
 
     $where        = [
-        "DATE(s.inicio) BETWEEN ? AND ?",
+        "COALESCE(cb.pago_em, DATE(s.inicio)) BETWEEN ? AND ?",
         // Sessões ativas OU sessões canceladas/falta que tenham cobrança paga (registro financeiro preservado)
         "(s.status NOT IN ('cancelada_paciente','cancelada_paciente_tardio','cancelada_clinica','expirada','falta')
           OR cb.status = 'paga')"

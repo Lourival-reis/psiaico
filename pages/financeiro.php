@@ -54,7 +54,7 @@ include __DIR__ . '/../components/layout.php';
 </div>
 
 <div class="fin-tabs">
-  <button class="fin-tab active" onclick="finTab('receber')">A Receber</button>
+  <button class="fin-tab active" onclick="finTab('receber')">Recebimentos</button>
   <button class="fin-tab"       onclick="finTab('pagar')">A Pagar</button>
   <button class="fin-tab"       onclick="finTab('repasses')">Repasses</button>
   <button class="fin-tab"       onclick="finTab('relatorios')">Relatórios</button>
@@ -89,13 +89,13 @@ include __DIR__ . '/../components/layout.php';
       <div class="table-wrapper">
         <table class="table">
           <thead><tr>
-            <th>Data / Hora</th>
+            <th>Recebido em</th>
+            <th>Data da Sessão</th>
             <th>Paciente</th>
             <th>Profissional</th>
             <th>Serviço</th>
             <th style="text-align:right">Valor</th>
             <th>Sessão</th>
-            <th>Recebido em</th>
             <th>Pagamento</th>
           </tr></thead>
           <tbody id="tbody-receber">
@@ -519,13 +519,13 @@ function _renderTabelaReceber() {
       if (s.status_pag === 'paga') totPago += pago; else totPend += devido;
       const isSel = _recSessaoSelecionada?.id === s.id;
       return `<tr class="rec-row${isSel ? ' selected' : ''}" onclick="selecionarSessao(${s.id})">
+        <td style="font-size:.82rem;font-weight:600">${s.pago_em ? fmtD(s.pago_em) : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td style="font-size:.82rem">${fmtDT(s.inicio)}</td>
         <td><strong>${_esc(s.paciente_nome || '—')}</strong></td>
         <td style="font-size:.82rem">${_esc(s.psicologa_nome || '—')}</td>
         <td style="font-size:.82rem">${_esc(s.servico_nome || '—')}</td>
         <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
         <td>${badgeSessao(s.status_sessao)}</td>
-        <td style="font-size:.82rem">${s.pago_em ? fmtD(s.pago_em) : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${badgePag(s.status_pag)}</td>
       </tr>`;
     }).join('');
@@ -922,8 +922,8 @@ async function carregarRelatorio() {
   const dfStr = hoje.toISOString().slice(0,10);
   const mes   = hoje.toISOString().slice(0,7);
 
-  document.getElementById('rec-di').value  = new Date(Date.now() - 7*86400000).toISOString().slice(0,10);
-  document.getElementById('rec-df').value  = new Date(Date.now() + 21*86400000).toISOString().slice(0,10);
+  document.getElementById('rec-di').value  = diStr;
+  document.getElementById('rec-df').value  = dfStr;
   ['pag-di','rel-di'].forEach(id => document.getElementById(id).value = diStr);
   ['pag-df','rel-df'].forEach(id => document.getElementById(id).value = dfStr);
   document.getElementById('rep-mes').value = mes;
