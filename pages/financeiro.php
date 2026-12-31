@@ -31,16 +31,8 @@ include __DIR__ . '/../components/layout.php';
 .badge-aberta   { background:#e0e7ff; color:#3730a3; }
 .badge-cancelada{ background:#f1f5f9; color:#64748b; }
 
-/* Receber layout */
-.rec-layout { display:grid; grid-template-columns:1fr 360px; gap:1rem; align-items:start; }
-@media (max-width:900px) { .rec-layout { grid-template-columns:1fr; } }
 .rec-row { cursor:pointer; transition:background .12s; }
 .rec-row:hover { background:var(--surface-hover); }
-.rec-row.selected { background:#eff6ff !important; }
-.rec-panel { background:#fff; border:1px solid var(--border); border-radius:10px; position:sticky; top:1rem; }
-.rec-panel-header { padding:1rem 1.25rem .75rem; border-bottom:1px solid var(--border); font-weight:700; font-size:.9rem; }
-.rec-panel-body { padding:1rem 1.25rem; }
-.rec-panel-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:2.5rem 1.5rem; color:var(--text-muted); font-size:.875rem; gap:.5rem; min-height:200px; }
 .badge-sessao-agendada   { background:#dbeafe; color:#1e40af; }
 .badge-sessao-confirmada { background:#ede9fe; color:#5b21b6; }
 .badge-sessao-realizada  { background:#d1fae5; color:#065f46; }
@@ -86,74 +78,72 @@ include __DIR__ . '/../components/layout.php';
 
   <div id="rec-cards" class="fin-cards"></div>
 
-  <div class="rec-layout">
-    <div class="card">
-      <div class="table-wrapper">
-        <table class="table">
-          <thead><tr>
-            <th>Data Recebimento</th>
-            <th>Sessão</th>
-            <th style="text-align:right">Valor</th>
-            <th>Pago</th>
-            <th>Paciente</th>
-            <th>Profissional</th>
-            <th>Serviço</th>
-            <th>Data e Hora Sessão</th>
-          </tr></thead>
-          <tbody id="tbody-receber">
-            <tr><td colspan="8" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div id="rec-totais" style="padding:.75rem 1rem;font-size:.83rem;color:var(--text-muted);border-top:1px solid var(--border);"></div>
+  <div class="card">
+    <div class="table-wrapper">
+      <table class="table">
+        <thead><tr>
+          <th>Data Recebimento</th>
+          <th>Sessão</th>
+          <th style="text-align:right">Valor</th>
+          <th>Pago</th>
+          <th>Paciente</th>
+          <th>Profissional</th>
+          <th>Serviço</th>
+          <th>Data e Hora Sessão</th>
+        </tr></thead>
+        <tbody id="tbody-receber">
+          <tr><td colspan="8" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>
+        </tbody>
+      </table>
     </div>
+    <div id="rec-totais" style="padding:.75rem 1rem;font-size:.83rem;color:var(--text-muted);border-top:1px solid var(--border);"></div>
+  </div>
+</div>
 
-    <!-- Painel de pagamento -->
-    <div class="rec-panel" id="rec-painel">
-      <div class="rec-panel-header">Registrar Recebimento</div>
-      <div id="rec-painel-vazio" class="rec-panel-empty">
-        <span style="font-size:2rem">←</span>
-        <span>Selecione uma sessão<br>para registrar o pagamento</span>
-      </div>
-      <div id="rec-painel-form" style="display:none;">
-        <div class="rec-panel-body">
-          <div id="rec-info-sessao" style="background:var(--surface-hover);border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;line-height:1.6;"></div>
-          <div id="rec-pago-info" style="display:none;background:#d1fae5;border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;"></div>
-          <div id="rec-form-campos">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
-              <div class="form-group">
-                <label class="form-label">Valor a Receber (R$)</label>
-                <input type="number" class="form-control" id="rp-devido" step="0.01" min="0" placeholder="0,00">
-              </div>
-              <div class="form-group">
-                <label class="form-label">Valor Recebido (R$)</label>
-                <input type="number" class="form-control" id="rp-valor" step="0.01" min="0" placeholder="0,00">
-              </div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
-              <div class="form-group">
-                <label class="form-label">Data do Pagamento *</label>
-                <input type="date" class="form-control" id="rp-data">
-              </div>
-              <div class="form-group">
-                <label class="form-label">Forma *</label>
-                <select class="form-control" id="rp-forma">
-                  <option value="pix">Pix</option>
-                  <option value="dinheiro">Dinheiro</option>
-                  <option value="cartao">Cartão</option>
-                  <option value="transferencia">Transferência</option>
-                  <option value="link">Link de Pagamento</option>
-                  <option value="outro">Outro</option>
-                </select>
-              </div>
-            </div>
-            <button class="btn btn-primary" style="width:100%" onclick="registrarPagamento()">Confirmar Recebimento</button>
+<!-- Modal: Registrar Recebimento -->
+<div class="modal-overlay" id="modal-recebimento">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-rec-title">Registrar Recebimento</h2>
+      <button class="btn btn-icon btn-ghost" onclick="closeModal('modal-recebimento')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="rec-info-sessao" style="background:var(--surface-hover);border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;line-height:1.6;"></div>
+      <div id="rec-pago-info" style="display:none;background:#d1fae5;border-radius:8px;padding:.75rem;margin-bottom:1rem;font-size:.85rem;"></div>
+      <div id="rec-form-campos">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+          <div class="form-group">
+            <label class="form-label">Valor a Receber (R$)</label>
+            <input type="number" class="form-control" id="rp-devido" step="0.01" min="0" placeholder="0,00">
           </div>
-          <div id="rec-pago-acoes" style="display:none;margin-top:.75rem;">
-            <button class="btn btn-outline btn-sm" style="width:100%" onclick="estornarPagamento()">Estornar Pagamento</button>
+          <div class="form-group">
+            <label class="form-label">Valor Recebido (R$)</label>
+            <input type="number" class="form-control" id="rp-valor" step="0.01" min="0" placeholder="0,00">
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+          <div class="form-group">
+            <label class="form-label">Data do Pagamento *</label>
+            <input type="date" class="form-control" id="rp-data">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Forma *</label>
+            <select class="form-control" id="rp-forma">
+              <option value="pix">Pix</option>
+              <option value="dinheiro">Dinheiro</option>
+              <option value="cartao">Cartão</option>
+              <option value="transferencia">Transferência</option>
+              <option value="link">Link de Pagamento</option>
+              <option value="outro">Outro</option>
+            </select>
           </div>
         </div>
       </div>
+      <div id="rec-pago-acoes" style="display:none;"></div>
+    </div>
+    <div class="modal-footer" id="rec-modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal('modal-recebimento')">Cancelar</button>
+      <button class="btn btn-primary" id="rec-btn-confirmar" onclick="registrarPagamento()">Confirmar Recebimento</button>
     </div>
   </div>
 </div>
@@ -520,8 +510,7 @@ function _renderTabelaReceber() {
       const devido = s.valor_devido ?? vt;
       const pago   = s.valor_pago   ?? (s.status_pag === 'paga' ? devido : 0);
       if (s.status_pag === 'paga') totPago += pago; else totPend += devido;
-      const isSel = _recSessaoSelecionada?.id === s.id;
-      return `<tr class="rec-row${isSel ? ' selected' : ''}" onclick="selecionarSessao(${s.id})">
+      return `<tr class="rec-row" onclick="selecionarSessao(${s.id})">
         <td style="font-size:.82rem;font-weight:600">${s.pago_em ? fmtD(s.pago_em) : '<span style="color:var(--text-muted)">—</span>'}</td>
         <td>${badgeSessao(s.status_sessao)}</td>
         <td style="text-align:right;font-weight:600">${fmtM(devido)}${pago !== devido ? `<br><small style="color:var(--text-muted)">recebido: ${fmtM(pago)}</small>` : ''}</td>
@@ -547,31 +536,30 @@ function _renderTabelaReceber() {
 function selecionarSessao(id) {
   _recSessaoSelecionada = _recRows.find(s => s.id === id) || null;
   if (!_recSessaoSelecionada) return;
-  _renderTabelaReceber();
   _abrirPainelPagamento(_recSessaoSelecionada);
 }
 
 function _fecharPainelPagamento() {
-  document.getElementById('rec-painel-vazio').style.display = '';
-  document.getElementById('rec-painel-form').style.display  = 'none';
+  closeModal('modal-recebimento');
 }
 
 function _abrirPainelPagamento(s) {
   const vt = parseFloat(s.valor_paciente || 0) + parseFloat(s.valor_terceiro || 0);
-  document.getElementById('rec-painel-vazio').style.display = 'none';
-  document.getElementById('rec-painel-form').style.display  = '';
 
   document.getElementById('rec-info-sessao').innerHTML =
     `<strong>${_esc(s.paciente_nome || '—')}</strong><br>
      ${fmtDT(s.inicio)} · ${_esc(s.psicologa_nome || '—')}<br>
      ${_esc(s.servico_nome || '—')} · <strong>${fmtM(vt)}</strong>`;
 
-  const jaPago = s.status_pag === 'paga';
-  const pagoInfo = document.getElementById('rec-pago-info');
+  const jaPago     = s.status_pag === 'paga';
+  const pagoInfo   = document.getElementById('rec-pago-info');
   const formCampos = document.getElementById('rec-form-campos');
   const pagoAcoes  = document.getElementById('rec-pago-acoes');
+  const footer     = document.getElementById('rec-modal-footer');
+  const title      = document.getElementById('modal-rec-title');
 
   if (jaPago) {
+    title.textContent = 'Recebimento Registrado';
     const forma    = s.forma_pag_cobranca || s.metodo || '—';
     const devido   = s.valor_devido  ?? vt;
     const recebido = s.valor_pago    ?? devido;
@@ -585,17 +573,23 @@ function _abrirPainelPagamento(s) {
       `A receber: <strong>${fmtM(devido)}</strong> &nbsp;·&nbsp; ` +
       `Recebido: <strong>${fmtM(recebido)}</strong>${diffStr}`;
     formCampos.style.display = 'none';
-    pagoAcoes.style.display  = '';
+    pagoAcoes.innerHTML = `<button class="btn btn-outline btn-sm" style="width:100%" onclick="estornarPagamento()">Estornar Pagamento</button>`;
+    pagoAcoes.style.display = '';
+    footer.style.display = 'none';
   } else {
+    title.textContent = 'Registrar Recebimento';
     const devido = s.valor_devido ?? vt;
     pagoInfo.style.display   = 'none';
     formCampos.style.display = '';
     pagoAcoes.style.display  = 'none';
+    footer.style.display     = '';
     document.getElementById('rp-devido').value = devido.toFixed(2);
     document.getElementById('rp-valor').value  = devido.toFixed(2);
     document.getElementById('rp-data').value   = new Date().toISOString().slice(0,10);
     document.getElementById('rp-forma').value  = 'pix';
   }
+
+  openModal('modal-recebimento');
 }
 
 async function registrarPagamento() {
