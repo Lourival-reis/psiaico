@@ -131,7 +131,33 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
     _wa_salvar_conversa($telefone, $clinica_id, $historico_salvar, $novo_ctx, $pac_id, $pdo,
                         $ultima_direcao, $ultima_resumo);
 
+    // ── Alerta de emergência ──────────────────────────────────────────────────
+    // Detecta pedidos de socorro no texto do paciente e encaminha ao número de emergência
+    if (_wa_detectar_sos($texto)) {
+        $cfg_em  = clinica_config($clinica_id, ['fone_emergencia'], ['fone_emergencia' => '']);
+        $fone_em = preg_replace('/\D/', '', $cfg_em['fone_emergencia'] ?? '');
+        if ($fone_em) {
+            wa_send_text($fone_em,
+                "🚨 *ALERTA DE EMERGÊNCIA*\n\nMensagem recebida de: +{$telefone}\n\n\"{$texto}\"",
+                $clinica_id);
+            _wa_log_agent('sos_encaminhado_emergencia', ['telefone' => $telefone, 'fone_em' => $fone_em]);
+        }
+    }
+
     return $resposta;
+}
+
+// ── Detecção de SOS ───────────────────────────────────────────────────────────
+
+/**
+ * Retorna true se o texto contém sinais de pedido de socorro ou crise.
+ */
+function _wa_detectar_sos(string $texto): bool {
+    $t = mb_strtolower($texto, 'UTF-8');
+    return (bool) preg_match(
+        '/socorro|me\s*mat(ar|ando|ei)|suicid|me\s*machucar|n[aã]o\s*(quero|consigo)\s*(mais\s*)?(viver|continuar)|crise|ajuda\s*urgente|emerg[eê]ncia|911|190|192|193|samu/u',
+        $t
+    );
 }
 
 // ── Loop de raciocínio com ferramentas ────────────────────────────────────────

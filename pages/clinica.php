@@ -134,8 +134,36 @@ include __DIR__ . '/../components/layout.php';
   </div>
 </div>
 
+<!-- ── Contatos Operacionais ─────────────────────────────────────────────────── -->
+<div class="card" style="margin-bottom:1.5rem;">
+  <div class="card-header">
+    <span class="card-title">Contatos Operacionais</span>
+  </div>
+  <p style="margin:.75rem 0 .75rem;font-size:.85rem;color:var(--text-secondary);">
+    Números usados pelo agente WhatsApp para alertas automáticos.
+    Use formato internacional sem espaços (ex.: <strong>5531999887766</strong>).
+  </p>
+  <div class="form-row">
+    <div class="form-group" style="flex:1;min-width:220px;">
+      <label class="form-label">Telefone de Emergência</label>
+      <input type="text" class="form-control" id="fone_emergencia"
+             placeholder="5531999887766" maxlength="20">
+      <div class="form-hint">Recebe alerta quando o agente detecta pedido de socorro.</div>
+    </div>
+    <div class="form-group" style="flex:1;min-width:220px;">
+      <label class="form-label">Telefone Financeiro</label>
+      <input type="text" class="form-control" id="fone_financeiro"
+             placeholder="5531999887766" maxlength="20">
+      <div class="form-hint">Recebe notificação quando paciente envia comprovante de pagamento.</div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;margin-top:.5rem;">
+    <button class="btn btn-primary btn-sm" onclick="salvarContatosOp()">Salvar contatos</button>
+  </div>
+</div>
+
 <script>
-const CAMPOS = ['fone_cod_pais_padrao', 'fone_ddd_padrao'];
+const CAMPOS = ['fone_cod_pais_padrao', 'fone_ddd_padrao', 'fone_emergencia', 'fone_financeiro'];
 const CAMPOS_GOOGLE = ['google_client_id', 'google_client_secret', 'google_calendar_id', 'google_meet_enabled'];
 
 function toggleSecret(id, btn) {
@@ -215,16 +243,21 @@ function _atualizarStatusGc(connected, email = '') {
   }
 }
 
-async function salvar() {
-  const btn = document.getElementById('btn-salvar');
-  btn.disabled = true;
+async function _salvarCampos(campos, btnEl) {
+  if (btnEl) btnEl.disabled = true;
   const dados = {};
-  CAMPOS.forEach(c => {
+  campos.forEach(c => {
     const el = document.getElementById(c);
     if (el) dados[c] = el.value.trim();
   });
   const res = await post('/configuracoes/index.php', dados);
-  btn.disabled = false;
+  if (btnEl) btnEl.disabled = false;
+  return res;
+}
+
+async function salvar() {
+  const btn = document.getElementById('btn-salvar');
+  const res = await _salvarCampos(['fone_cod_pais_padrao', 'fone_ddd_padrao'], btn);
   if (res?.ok) {
     document.getElementById('alert-ok').classList.remove('hidden');
     setTimeout(() => document.getElementById('alert-ok').classList.add('hidden'), 3000);
@@ -232,6 +265,13 @@ async function salvar() {
   } else {
     toast(res?.message || 'Erro ao salvar.', 'error');
   }
+}
+
+async function salvarContatosOp() {
+  const btn = event.target;
+  const res = await _salvarCampos(['fone_emergencia', 'fone_financeiro'], btn);
+  if (res?.ok) toast('Contatos operacionais salvos.', 'success');
+  else toast(res?.message || 'Erro ao salvar.', 'error');
 }
 
 async function salvarGoogle() {

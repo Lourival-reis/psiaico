@@ -171,6 +171,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $from       = $msg['from'] ?? '';
                 $message_id = $msg['id']   ?? '';
 
+                // Comprovante de pagamento — imagem ou documento
+                if (in_array($tipo_msg, ['image', 'document'], true)) {
+                    if (!$from) continue;
+                    if (!_wa_marcar_processada($message_id)) continue;
+                    wa_mark_read($message_id, $clinica_id);
+
+                    // Agradece ao paciente
+                    wa_send_text($from,
+                        "Recebemos seu comprovante, obrigado! ✅\nNossa equipe financeira irá confirmar o pagamento em breve. 🙏",
+                        $clinica_id);
+
+                    // Notifica o número financeiro (se configurado)
+                    $cfg_op = clinica_config($clinica_id,
+                        ['fone_financeiro'], ['fone_financeiro' => '']);
+                    $fone_fin = preg_replace('/\D/', '', $cfg_op['fone_financeiro'] ?? '');
+                    if ($fone_fin) {
+                        $nome_tipo = $tipo_msg === 'image' ? 'imagem' : 'documento';
+                        wa_send_text($fone_fin,
+                            "📎 *Comprovante recebido*\nDe: +{$from}\nTipo: {$nome_tipo}\n\nO paciente enviou um comprovante de pagamento pelo WhatsApp.",
+                            $clinica_id);
+                        _wa_log('comprovante_encaminhado_financeiro',
+                            ['from' => $from, 'fone_fin' => $fone_fin, 'tipo' => $tipo_msg]);
+                    }
+                    continue;
+                }
+
                 // Aceita texto e áudio (mensagem de voz)
                 if (!in_array($tipo_msg, ['text', 'audio'], true)) continue;
                 if (!$from) continue;
