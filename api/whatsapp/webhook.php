@@ -77,6 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_once __DIR__ . '/../../includes/db.php';
     require_once __DIR__ . '/../../includes/whatsapp.php';
     require_once __DIR__ . '/../../includes/agent_wa.php';
+    require_once __DIR__ . '/../../includes/alertas.php';
 
     // Valida assinatura X-Hub-Signature-256
     // Quando META_APP_SECRET está configurado, a assinatura é SEMPRE obrigatória
@@ -182,17 +183,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         "Recebemos seu comprovante, obrigado! ✅\nNossa equipe financeira irá confirmar o pagamento em breve. 🙏",
                         $clinica_id);
 
-                    // Notifica o número financeiro (se configurado)
+                    // Salva alerta interno (confiável, independe da janela WA de 24h)
+                    $nome_tipo = $tipo_msg === 'image' ? 'imagem' : 'documento';
+                    alerta_salvar($clinica_id, 'comprovante', $from,
+                        "Comprovante ({$nome_tipo}) recebido de +{$from}.");
+
+                    // Tenta também notificar o número financeiro via WA
+                    // (funciona se o número tiver conversado nas últimas 24h;
+                    //  caso contrário o alerta interno garante a notificação)
                     $cfg_op = clinica_config($clinica_id,
                         ['fone_financeiro'], ['fone_financeiro' => '']);
                     $fone_fin = preg_replace('/\D/', '', $cfg_op['fone_financeiro'] ?? '');
                     if ($fone_fin) {
-                        $nome_tipo = $tipo_msg === 'image' ? 'imagem' : 'documento';
-                        wa_send_text($fone_fin,
+                        $ok_fin = wa_send_text($fone_fin,
                             "📎 *Comprovante recebido*\nDe: +{$from}\nTipo: {$nome_tipo}\n\nO paciente enviou um comprovante de pagamento pelo WhatsApp.",
                             $clinica_id);
-                        _wa_log('comprovante_encaminhado_financeiro',
-                            ['from' => $from, 'fone_fin' => $fone_fin, 'tipo' => $tipo_msg]);
+                        _wa_log('comprovante_financeiro',
+                            ['from' => $from, 'fone_fin' => $fone_fin, 'wa_ok' => $ok_fin]);
                     }
                     continue;
                 }

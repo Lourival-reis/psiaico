@@ -6,6 +6,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/whatsapp.php';
 require_once __DIR__ . '/disponibilidade.php';
 require_once __DIR__ . '/valores.php';
+require_once __DIR__ . '/alertas.php';
 
 // ── Log de debug ─────────────────────────────────────────────────────────────
 function _wa_log_agent(string $msg, mixed $data = null): void {
@@ -132,15 +133,22 @@ function agent_processar(string $telefone, string $texto, int $clinica_id): stri
                         $ultima_direcao, $ultima_resumo);
 
     // ── Alerta de emergência ──────────────────────────────────────────────────
-    // Detecta pedidos de socorro no texto do paciente e encaminha ao número de emergência
+    // Detecta pedidos de socorro no texto do paciente
     if (_wa_detectar_sos($texto)) {
+        // Salva alerta interno (confiável, independe da janela WA de 24h)
+        alerta_salvar($clinica_id, 'sos', $telefone,
+            "🚨 Pedido de socorro de +{$telefone}: \"{$texto}\"");
+
+        // Tenta também notificar via WA
+        // (funciona se o número tiver conversado nas últimas 24h;
+        //  caso contrário o alerta interno garante a notificação)
         $cfg_em  = clinica_config($clinica_id, ['fone_emergencia'], ['fone_emergencia' => '']);
         $fone_em = preg_replace('/\D/', '', $cfg_em['fone_emergencia'] ?? '');
         if ($fone_em) {
-            wa_send_text($fone_em,
+            $ok_em = wa_send_text($fone_em,
                 "🚨 *ALERTA DE EMERGÊNCIA*\n\nMensagem recebida de: +{$telefone}\n\n\"{$texto}\"",
                 $clinica_id);
-            _wa_log_agent('sos_encaminhado_emergencia', ['telefone' => $telefone, 'fone_em' => $fone_em]);
+            _wa_log_agent('sos_emergencia', ['telefone' => $telefone, 'fone_em' => $fone_em, 'wa_ok' => $ok_em]);
         }
     }
 

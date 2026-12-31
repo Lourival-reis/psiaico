@@ -143,6 +143,10 @@ include __DIR__ . '/../components/layout.php';
     Números usados pelo agente WhatsApp para alertas automáticos.
     Use formato internacional sem espaços (ex.: <strong>5531999887766</strong>).
   </p>
+  <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:.65rem 1rem;font-size:.82rem;color:#92400e;margin-bottom:.75rem;">
+    ⚠️ <strong>Limitação WhatsApp:</strong> o alerta via WA só funciona se o número destinatário tiver enviado uma mensagem para o número da clínica nas últimas 24 horas.
+    Como fallback confiável, todos os alertas são salvos no <strong>sino 🔔</strong> no topo do sistema, independente do WA.
+  </div>
   <div class="form-row">
     <div class="form-group" style="flex:1;min-width:220px;">
       <label class="form-label">Telefone de Emergência</label>
